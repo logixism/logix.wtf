@@ -1,6 +1,6 @@
 # logix.wtf
 
-Astro SSR site with Material 3 Expressive web components. Install with `bun install`; run `bun run dev` or build with `bun run build`.
+Astro SSR site with Material 3 Expressive web components. Use Bun **1.4.4**, matching `packageManager` and both Docker stages. Install with `bun install --frozen-lockfile`; run `bun run dev` or build with `bun run build`.
 
 ## Unlisted map viewer
 
@@ -48,3 +48,9 @@ The importer refuses to overwrite an existing version. Review road/image alignme
 Run `bun test src/shared/map-routing.test.ts src/server/maps.test.ts` for isolated geometry/routing and proxy-boundary tests. `bun run build` compiles the Astro page and worker. For visual verification, visit `/maps` on desktop and mobile, plan a connected route, update position, change maps/layers, and zoom until detail tiles load. CSP permits same-origin workers; no external asset hosts need to be added for the viewer.
 
 After editing local environment variables, restart the Astro daemon with `bun run dev stop` then `bun run dev --host 127.0.0.1 --port 4321`.
+
+## Deployment
+
+Docker pins `oven/bun:1.4.4-slim` for dependency installation and runtime. Both full and production-only installs keep `--frozen-lockfile` and integrity verification enabled. Do not bypass integrity checks or regenerate the lockfile to conceal a failed download.
+
+The application reads its secrets at runtime, and the production build works without them. In Coolify, keep **Runtime** enabled and disable **Buildtime** for `TWITCH_CLIENT_SECRET`, `LASTFM_API_KEY` and `LANYARD_API_KEY`. Build-time variables become Docker build arguments; these secrets are not needed there.
