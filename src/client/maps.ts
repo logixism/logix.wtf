@@ -81,7 +81,7 @@ function clearRoute() {
   el("route-summary").hidden = true;
   button("coordinate-position").disabled = true;
   el("start-readout").textContent = "A — Not set"; el("end-readout").textContent = "B — Not set";
-  status("route-status", roadReady ? "Set a start and destination on the map or enter coordinates." : "Road data is not ready.");
+  status("route-status", roadReady ? "Choose A and B." : "Road data is not ready.");
   setPick(undefined);
 }
 function renderMarkers() {
@@ -109,7 +109,7 @@ function showProgress(point: MapPoint) {
   el("next-instruction").textContent = offRoute ? "Return to the highlighted route" : arrived ? "Destination road point reached" : progress.nextStep.instruction;
   el("next-distance").textContent = offRoute ? `${distanceText(progress.offRoute)} away · distances paused at nearest road point` : arrived ? "Check the destination offset below." : `In ${distanceText(progress.distanceToNext)}`;
   el("turn-icon").setAttribute("name", offRoute ? "route" : arrived ? "flag" : turnIcons[progress.nextStep.kind]);
-  status("route-status", offRoute ? "Position is off route. Set A here to calculate a new route." : "Clear-route preference · update your position as you drive.", offRoute);
+  status("route-status", offRoute ? "Off route · set A here to reroute." : "", offRoute);
 }
 function choosePoint(kind: "start" | "end" | "position", point: MapPoint) {
   if (!manifest || !map || !bounds?.contains(latLng(point))) { status("route-status", "Coordinates must be inside the selected map.", true); return; }
@@ -141,16 +141,16 @@ function startRouting(data: MapRoad[], generation: number) {
     if (message.type === "ready") {
       roadReady = !!message.available;
       for (const id of ["pick-start", "pick-end", "coordinate-start", "coordinate-end"]) button(id).disabled = !roadReady;
-      status("route-status", roadReady ? "Set a start and destination on the map or enter coordinates." : "This map has no driveable roads in the exported data.", !roadReady);
+      status("route-status", roadReady ? "Choose A and B." : "No driveable road data.", !roadReady);
     } else if (message.type === "route" && message.id === routeId && message.route) {
       route = message.route; position = undefined; renderRoute();
       el("route-summary").hidden = false; button("coordinate-position").disabled = false;
-      el("snap-note").textContent = `A is ${distanceText(route.startOffset)} from its road point; B is ${distanceText(route.endOffset)} away. Off-road access is not routed or included in the road distance.`;
+      el("snap-note").textContent = `Road offsets: A ${distanceText(route.startOffset)} · B ${distanceText(route.endOffset)}`;
       const steps = el("route-steps"); steps.replaceChildren();
       for (let i = 0; i < route.steps.length; i++) {
         const step = route.steps[i]!, row = document.createElement("li"), distance = document.createElement("span");
         row.textContent = step.instruction;
-        distance.textContent = `${distanceText(step.distanceFromStart - (route.steps[i - 1]?.distanceFromStart ?? 0))} after previous instruction · ${distanceText(step.distanceFromStart)} from A`;
+        distance.textContent = `${distanceText(step.distanceFromStart - (route.steps[i - 1]?.distanceFromStart ?? 0))} · ${distanceText(step.distanceFromStart)} from A`;
         row.append(distance); steps.append(row);
       }
       showProgress(route.points[0]!);
@@ -260,7 +260,7 @@ async function loadMap(id: string) {
   el("map-layers").replaceChildren(); el("place-results").replaceChildren();
   el<HTMLInputElement>("place-search").value = ""; el<HTMLInputElement>("place-search").disabled = true;
   status("place-status", "");
-  for (const field of ["map-credit", "map-license", "map-date", "map-size"]) el(field).textContent = "";
+  for (const field of ["map-credit", "map-license", "map-size"]) el(field).textContent = "";
   for (const name of ["pick-start", "pick-end", "roads-toggle", "names-toggle", "coordinate-start", "coordinate-end"]) button(name).disabled = true;
   status("map-status", "Loading map…"); status("route-status", "Road data is loading."); el("retry-map").hidden = true;
   try {
@@ -270,8 +270,7 @@ async function loadMap(id: string) {
     if (!data.layers.length) throw new Error("This map has no viewable image layers.");
     el("map-size").textContent = `${distanceText(data.width)} × ${distanceText(data.height)}`;
     el("map-credit").textContent = data.attribution;
-    el("map-license").textContent = data.license ?? "No license declared in the source catalog. All rights remain with the original owners.";
-    el("map-date").textContent = data.retrievedAt ? `Source data: ${data.retrievedAt}` : "";
+    el("map-license").textContent = data.license ?? "License not specified.";
     el<HTMLAnchorElement>("source-link").href = data.sourceUrl;
     const url = new URL(location.href); url.searchParams.set("map", id); history.replaceState(null, "", url);
     for (const layer of data.layers) {
@@ -286,7 +285,7 @@ async function loadMap(id: string) {
         button("roads-toggle").disabled = !roads.length;
         renderOverlays(); startRouting(roads, generation);
       }).catch((error: unknown) => { if (!signal.aborted) status("route-status", error instanceof Error ? error.message : "Road data unavailable.", true); });
-    } else status("route-status", "This map does not publish road geometry. Map viewing is still available.");
+    } else status("route-status", "No road data for this map.");
     if (data.namesUrl) {
       void getJson<{ names: MapPlace[] }>(data.namesUrl, signal).then((raw) => {
         if (generation !== loadId) return;

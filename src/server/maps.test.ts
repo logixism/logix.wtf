@@ -36,8 +36,6 @@ describe("map source boundary", () => {
     expect(catalog.maps[0].width).toBe(10240);
     expect(map.bounds).toEqual({ minX: 0, minZ: 0, maxX: 10240, maxZ: 10240 });
     expect(map.sourceUrl).toBe("https://reforger.armaplatform.com/workshop/64F2E3033F56D942");
-    expect(map.layers[0].imageUrl).toStartWith("/maps/cie-serhiivka/");
-    expect(map.roadsUrl.slice(0, map.roadsUrl.lastIndexOf("/"))).toBe(map.layers[0].imageUrl.slice(0, map.layers[0].imageUrl.lastIndexOf("/")));
     expect((await service.handle("serhiivka/roads")).status).toBe(404);
     expect((await service.handle("serhiivka/tiles/map/0/0/0")).status).toBe(404);
   });

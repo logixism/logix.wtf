@@ -48,7 +48,7 @@
 .atlas-attribution p { font-size: 12px; }
 .atlas-attribution a { color: var(--md-sys-color-primary); }
 .place-results { display: flex; flex-direction: column; gap: 4px; }
-.place-results:empty, #place-status:empty { display: none; }
+.place-results:empty, #place-status:empty, #route-status:empty { display: none; }
 .place-results m3e-button { justify-content: flex-start; text-align: left; --m3e-button-label-text-font-size: 13px; }
 .atlas-map-shell { position: relative; min-width: 0; min-height: 0; isolation: isolate; overflow: hidden; border-radius: 28px; border: 1px solid var(--md-sys-color-outline-variant); background: var(--md-sys-color-surface-container-highest); }
 #map-canvas { position: absolute; inset: 0; background: transparent; font: inherit; z-index: 0; }

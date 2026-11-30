@@ -1,8 +1,16 @@
 import { z } from "zod";
 import type { MapCatalog, MapEntry, MapManifest, MapTileSet } from "../shared/maps";
-import cieManifest from "../../public/maps/cie-serhiivka/1.0.81/manifest.json";
+import cieManifest from "../../public/maps/native/serhiivka/1.0.81-1/manifest.json";
+import kolguevManifest from "../../public/maps/native/kolguev/26639613-1/manifest.json";
+import udachneManifest from "../../public/maps/native/udachne/1.0.34-1/manifest.json";
+import bakhmutManifest from "../../public/maps/native/bakhmut-skini/1.0.17-1/manifest.json";
+import frontManifest from "../../public/maps/native/bakhmut-front/1.0.29-1/manifest.json";
 
 const CIE_MAP: MapManifest = cieManifest;
+const LOCAL_SUPPLEMENTS: Readonly<Record<string, MapManifest>> = {
+  kolguev: kolguevManifest, udachne: udachneManifest,
+  "bakhmut-skini": bakhmutManifest, "bakhmut-front": frontManifest,
+};
 
 const ORIGIN = "https://armacalc.app/";
 const CACHE_SECONDS = 3600;
@@ -139,16 +147,22 @@ export function createMapService(fetcher: typeof fetch = fetch) {
     if (id === CIE_MAP.id) return CIE_MAP;
     const { entry, meta } = await source(id);
     const bounds = { minX: meta.minX, minZ: meta.minZ, maxX: meta.minX + (meta.width - 1) * meta.spacing, maxZ: meta.minZ + (meta.height - 1) * meta.spacing };
+    const local = LOCAL_SUPPLEMENTS[id];
+    if (local && (local.bounds.minX !== bounds.minX || local.bounds.minZ !== bounds.minZ || local.bounds.maxX !== bounds.maxX || local.bounds.maxZ !== bounds.maxZ)) {
+      throw new MapError("Installed map assets no longer match this terrain's extent.", 502);
+    }
+    const layers = ["map", "relief", "satellite"].filter((layer) => meta.images[layer]).map((layer) => {
+      const tile = meta.tileLayers?.find((tile) => tile.id === layer);
+      return { id: layer, label: layer === "relief" ? "Relief" : layer === "satellite" || meta.mapPicture === "satellite" ? "Satellite" : "Map", imageUrl: `/api/maps/${id}/image/${layer}`, ...(tile ? { tiles: tilesFor(tile, id) } : {}) };
+    });
+    if (local) layers.push(...local.layers);
     return {
       ...mapEntry(entry), width: bounds.maxX - bounds.minX, height: bounds.maxZ - bounds.minZ, bounds,
       license: meta.worldSource?.license ?? entry.license ?? null,
-      layers: ["map", "relief", "satellite"].filter((id) => meta.images[id]).map((layer) => {
-        const tile = meta.tileLayers?.find((tile) => tile.id === layer);
-        return { id: layer, label: layer === "relief" ? "Relief" : layer === "satellite" || meta.mapPicture === "satellite" ? "Satellite" : "Map", imageUrl: `/api/maps/${id}/image/${layer}`, ...(tile ? { tiles: tilesFor(tile, id) } : {}) };
-      }),
+      layers,
       roadsUrl: meta.images.roads ? `/api/maps/${id}/roads` : null,
-      namesUrl: meta.images.names ? `/api/maps/${id}/names` : null,
-      attribution: ["Map data via ArmaCalc", meta.credits, meta.mapSource].filter(Boolean).join(". "),
+      namesUrl: local?.namesUrl ?? (meta.images.names ? `/api/maps/${id}/names` : null),
+      attribution: [meta.credits ?? "Map data via ArmaCalc", local?.namesUrl ? `Places: ${local.attribution} (${local.license ?? "license unspecified"})` : null].filter(Boolean).join(". "),
       retrievedAt: meta.retrievedAt ?? null,
     };
   }

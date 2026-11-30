@@ -6,9 +6,9 @@ Astro SSR site with Material 3 Expressive web components. Use Bun **1.4.4**, mat
 
 Open `/maps` directly. Nothing on the homepage links to it. The page and map API send `X-Robots-Tag: noindex, nofollow`; the page also includes a robots meta tag. This discourages indexing, not access: the URL is not authenticated.
 
-The viewer reads the complete live catalog from `https://armacalc.app/maps/index.json` (21 maps at implementation), replacing its Serhiivka entry with the Conflict in Europe variant described below. Select a map, pan or pinch/scroll to zoom, switch imagery, toggle roads/place names/a 1 km grid, search available place names, fit the map or use fullscreen. `?map=<catalog-id>` preserves the selected map. Coordinates are east/north in game-world metres, not real geographic coordinates or abbreviated grid labels.
+The viewer reads the complete live catalog from `https://armacalc.app/maps/index.json` (21 maps at implementation), replacing its Serhiivka entry with Conflict in Europe and supplementing selected maps with installed game assets. Select a map, pan or pinch/scroll to zoom, switch imagery, toggle roads/place names/a 1 km grid, search available place names, fit the map or use fullscreen. `?map=<catalog-id>` preserves the selected map. Coordinates are east/north in game-world metres, not real geographic coordinates or abbreviated grid labels.
 
-ArmaCalc images, names and roads load on demand through fixed-origin `/api/maps` endpoints. Detailed imagery uses validated byte ranges from tile bundles, not downloads of entire bundles. Terrain height, collision and artillery assets are not loaded by the viewer. Metadata/index requests share a bounded one-hour in-memory cache; successful HTTP responses cache for one hour. Upstream outages show errors and a reload action rather than fabricated data. Only the CIE replacement is bundled locally.
+ArmaCalc images, names and roads load on demand through fixed-origin `/api/maps` endpoints. Detailed imagery uses validated byte ranges from tile bundles, not downloads of entire bundles. Terrain height, collision and artillery assets are not loaded by the viewer. Metadata/index requests share a bounded one-hour in-memory cache; successful HTTP responses cache for one hour. Upstream outages show errors and a reload action rather than fabricated data. Native exports are versioned static files under `public/maps/native/`.
 
 ### Driving assistance
 
@@ -22,21 +22,37 @@ Width is only a proxy for legibility. The source has no verified bridge levels, 
 
 ### Sources and rights
 
-Map imagery and geometry belong to their original creators. The page retains upstream credits, data date, declared license and a link to each source map. The upstream catalog mixes APL, APL-SA, APL-ND, custom and undeclared licenses; availability is not a blanket redistribution license. No upstream application scripts are copied. Review each map's terms before changing hosting, redistribution or commercial use.
+Map imagery and geometry belong to their original creators. The page retains credits, declared license and a source link; dates and resource hashes live in the export manifests. The upstream catalog mixes APL, APL-SA, APL-ND, custom and undeclared licenses; availability is not a blanket redistribution license. No upstream application scripts are copied. Review each map's terms before changing hosting, redistribution or commercial use.
 
-### Conflict in Europe Serhiivka
+### Installed game assets
 
-`/maps?map=serhiivka` uses **CIE Serhiivka**, workshop [`64F2E3033F56D942`](https://reforger.armaplatform.com/workshop/64F2E3033F56D942), version **1.0.81**, by EU Conflict / Mirakuel, declared **APL-ND**. This is not ArmaCalc's Serhiivka with a different label.
+`scripts/import-game-maps.py` reads installed PAK archives without modifying them. The server pins reviewed exports; there are no automatic mod downloads or background updates.
 
-`public/maps/cie-serhiivka/1.0.81/` contains a 1280px overview, three tile levels up to the original 5120px texture, and 306 road polylines from the same installed addon. The terrain header establishes a 10,240 × 10,240 m extent. Roads come from `World/CIE_Serhiivka_Conflict.topo`; the image is `World/Serhiivka_BG.edds`. Topography's south-positive coordinate is converted to north-positive world metres. Widths are measured from the road strips, not guessed from road classes. Place names are unavailable in this export; names from the other Serhiivka are deliberately not substituted.
+| Map | Native export | Added imagery | Added named locations |
+| --- | --- | --- | --- |
+| CIE Serhiivka | `1.0.81-1` | 10,240 px ground / 1 m per pixel | 14 |
+| Kolguev | Steam build `26639613-1` | 12,800 px ground / 1 m per pixel | — |
+| CIE Udachne | `1.0.34-1` | Existing sharper ArmaCalc render retained | 3 |
+| Bakhmut (Skini), CIE scenario | `1.0.17-1` | Existing sharper ArmaCalc render retained | 10 |
+| Bakhmut Front, LuckyGames scenario | `1.0.29-1` | Existing sharper ArmaCalc render retained | 10 |
 
-The generated manifest records the exact resources, version, workshop link and source SHA-256 hashes. The original package is not committed. To export a newer installed version:
+**Terrain** is a separate native-ground layer, not an upscale or a full 3D render: rendered vegetation, structures and water are absent. Existing satellite/map imagery remains the default. CIE Serhiivka keeps its original 5,120 px satellite layer; Kolguev keeps its existing cartographic map and place names. Other installed catalog maps already have finer ArmaCalc renders and are not replaced with coarser ground textures.
+
+Serhiivka is workshop [`64F2E3033F56D942`](https://reforger.armaplatform.com/workshop/64F2E3033F56D942), by EU Conflict / Mirakuel (APL-ND), not ArmaCalc's other variant. Its 306 road polylines and named bases use `World/CIE_Serhiivka_Conflict`, not the alternate north/south scenario. The terrain header establishes its 10,240 × 10,240 m extent. Road strip coordinates are converted from south-positive to north-positive; entity coordinates already use world east/north and are not flipped.
+
+Names come from placed scenario entities, with CIE localization resolved to English. Separate bases with the same name retain separate positions. Unnamed Udachne bases are not assigned guesses from unused translation strings. Supplemental data must match the upstream map's extent.
+
+Each manifest records the source version, export revision, workshop link and per-resource SHA-256 hashes. Original game packages are not committed. To reproduce an export:
 
 ```sh
-uv run --no-project --with pillow==13.0.0 scripts/import-cie-map.py "<CIESerhiivka_64F2E3033F56D942 addon directory>"
+uv run --no-project --with pillow==13.0.0 --with lz4==4.4.5 scripts/import-game-maps.py serhiivka "<CIESerhiivka_64F2E3033F56D942 addon directory>"
+uv run --no-project --with pillow==13.0.0 --with lz4==4.4.5 scripts/import-game-maps.py kolguev "<Arma Reforger installation>" --version 26639613
+uv run --no-project --with pillow==13.0.0 --with lz4==4.4.5 scripts/import-game-maps.py udachne "<CIEUdachne_6530BECA1273AEAB addon directory>"
+uv run --no-project --with pillow==13.0.0 --with lz4==4.4.5 scripts/import-game-maps.py bakhmut-skini "<CIE_Bakhmut_Skini_Conflict_69D310816D6D5EBF addon directory>"
+uv run --no-project --with pillow==13.0.0 --with lz4==4.4.5 scripts/import-game-maps.py bakhmut-front "<LG_BAKHMUTFRONT_6ABCC746D526376E addon directory>"
 ```
 
-The importer refuses to overwrite an existing version. Review road/image alignment, update the pinned manifest import in `src/server/maps.ts`, and remove the obsolete export when replacing a version. No automatic mod downloads or background updates. APL-ND is not a blanket permission to modify or commercially redistribute the map; preserve the attribution and review the authors' terms before public redistribution. The code's license does not relicense these assets.
+The importer refuses to overwrite an existing export. Review alignment, update the pinned manifest imports in `src/server/maps.ts`, and remove obsolete exports when replacing them. The site's code license does not relicense game assets; preserve attribution and review the authors' terms before public redistribution.
 
 ### Implementation and checks
 
@@ -45,7 +61,7 @@ The importer refuses to overwrite an existing version. Review road/image alignme
 - `src/shared/map-routing.ts`, `src/client/map-route-worker.ts`: clear-route search off the main thread and route progress.
 - `src/shared/maps.ts`: shared map and route contracts.
 
-Run `bun test src/shared/map-routing.test.ts src/server/maps.test.ts` for isolated geometry/routing and proxy-boundary tests. `bun run build` compiles the Astro page and worker. For visual verification, visit `/maps` on desktop and mobile, plan a connected route, update position, change maps/layers, and zoom until detail tiles load. CSP permits same-origin workers; no external asset hosts need to be added for the viewer.
+Run `bun test src/shared/map-routing.test.ts src/server/maps.test.ts` for isolated geometry/routing and proxy-boundary tests. Run `uv run --no-project --with pillow==13.0.0 --with lz4==4.4.5 scripts/test_import_game_maps.py` for native mipmap decoding, north-up tile orientation and localized world-coordinate extraction. `bun run build` compiles the Astro page and worker. For visual verification, visit `/maps` on desktop and mobile, search a native location, switch between satellite/map and terrain, plan a connected route, update position, and zoom until detail tiles load. CSP permits same-origin workers; no external asset hosts need to be added for the viewer.
 
 After editing local environment variables, restart the Astro daemon with `bun run dev stop` then `bun run dev --host 127.0.0.1 --port 4321`.
 

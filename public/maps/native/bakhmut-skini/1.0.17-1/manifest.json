@@ -1,0 +1,27 @@
+{
+  "id": "bakhmut-skini",
+  "name": "bakhmut-skini",
+  "width": 10240,
+  "height": 10240,
+  "license": "Custom license",
+  "sourceUrl": "https://reforger.armaplatform.com/workshop/69D310816D6D5EBF",
+  "bounds": {
+    "minX": 0,
+    "minZ": 0,
+    "maxX": 10240,
+    "maxZ": 10240
+  },
+  "layers": [],
+  "roadsUrl": null,
+  "namesUrl": "/maps/native/bakhmut-skini/1.0.17-1/names.json",
+  "attribution": "Skini / CIE Team · 1.0.17",
+  "retrievedAt": "2026-11-25T15:05:28.0Z",
+  "provenance": {
+    "workshopId": "69D310816D6D5EBF",
+    "version": "1.0.17",
+    "exportRevision": 1,
+    "resources": {
+      "Worlds/BakhmutConf_Layers/Bases.layer": "3cc41973c9bb286e19acff7077c405ee8b91b7620e2cf304e1ea1016e3271ac8"
+    }
+  }
+}

@@ -1,0 +1,28 @@
+{
+  "id": "udachne",
+  "name": "udachne",
+  "width": 10240,
+  "height": 5120,
+  "license": "APL-ND",
+  "sourceUrl": "https://reforger.armaplatform.com/workshop/6530BECA1273AEAB",
+  "bounds": {
+    "minX": 0,
+    "minZ": 0,
+    "maxX": 10240,
+    "maxZ": 5120
+  },
+  "layers": [],
+  "roadsUrl": null,
+  "namesUrl": "/maps/native/udachne/1.0.34-1/names.json",
+  "attribution": "EU Conflict · 1.0.34",
+  "retrievedAt": "2026-11-17T19:14:02.0Z",
+  "provenance": {
+    "workshopId": "6530BECA1273AEAB",
+    "version": "1.0.34",
+    "exportRevision": 1,
+    "resources": {
+      "worlds/CIE_Udachne_Conflict_Layers/ConflictBases.layer": "5352a9215d0aee057411b9b51f7724587d098631a0a8abd81b8f76e5d561d071",
+      "Localization/CIE_Udachne_Localization.en_us.conf": "9befbe6d20a66b8b0e03fd1744c1c30fc0004ffddea7144d6ba4e80e7e9dc97e"
+    }
+  }
+}

@@ -1,0 +1,28 @@
+{
+  "id": "bakhmut-front",
+  "name": "bakhmut-front",
+  "width": 6400,
+  "height": 6400,
+  "license": "Custom license",
+  "sourceUrl": "https://reforger.armaplatform.com/workshop/6ABCC746D526376E",
+  "bounds": {
+    "minX": 0,
+    "minZ": 0,
+    "maxX": 6400,
+    "maxZ": 6400
+  },
+  "layers": [],
+  "roadsUrl": null,
+  "namesUrl": "/maps/native/bakhmut-front/1.0.29-1/names.json",
+  "attribution": "LuckyGames · 1.0.29",
+  "retrievedAt": "2026-11-26T19:27:03.0Z",
+  "provenance": {
+    "workshopId": "6ABCC746D526376E",
+    "version": "1.0.29",
+    "exportRevision": 1,
+    "resources": {
+      "Worlds/LG_BAKHMUTFRONT_Layers/B_MB.layer": "234ae950f92bbcb603c55516558caec171991117fc95287ff00b8c6dab8501ac",
+      "Worlds/LG_BAKHMUTFRONT_Layers/C_poins.layer": "c1adb7dbea1920dd80fb540a9103789bcaab33898ad56042f949907331822aed"
+    }
+  }
+}
