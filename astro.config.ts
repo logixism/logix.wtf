@@ -32,6 +32,7 @@ export default defineConfig({
       directives: [
         "default-src 'none'",
         "connect-src 'self'",
+        "worker-src 'self'",
         "font-src https://fonts.gstatic.com",
         "img-src 'self' data: https://api.lanyard.rest https://cdn.discordapp.com https://lastfm.freetls.fastly.net https://lastfm-img.freetls.fastly.net https://images.igdb.com",
         "base-uri 'none'",

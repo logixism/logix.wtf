@@ -1,0 +1,91 @@
+---
+import PageLayout from "../layouts/PageLayout.astro";
+import { getThemeBackgrounds } from "../shared/theme";
+import "../maps.css";
+
+Astro.response.headers.set("X-Robots-Tag", "noindex, nofollow");
+const backgrounds = getThemeBackgrounds("#637e54");
+---
+
+<PageLayout title="Field atlas · logix" description="Arma Reforger maps and driving directions." image="https://logix.wtf/avatar.webp" url="https://logix.wtf/maps" discordComponentEmbed={{}} backgroundLight={backgrounds.light} backgroundDark={backgrounds.dark}>
+  <meta slot="head" name="robots" content="noindex, nofollow" />
+  <m3e-theme class="page-theme atlas-theme" color="#637e54" scheme="auto" motion="expressive">
+    <main class="atlas" id="atlas">
+      <header class="atlas-header">
+        <div class="atlas-brand">
+          <m3e-icon name="map" variant="rounded" aria-hidden="true"></m3e-icon>
+          <div><p class="atlas-eyebrow">ARMA REFORGER</p><h1>Field atlas</h1></div>
+        </div>
+        <m3e-form-field class="map-picker" variant="outlined" hide-subscript="always">
+          <label slot="label" for="map-select">Choose a map</label>
+          <m3e-select id="map-select" disabled aria-label="Choose a map"></m3e-select>
+        </m3e-form-field>
+        <span id="map-size" class="atlas-caption">Loading map library</span>
+      </header>
+      <div class="atlas-workspace">
+        <aside class="atlas-sidebar" aria-label="Map controls">
+          <m3e-card variant="filled" class="atlas-card">
+            <div slot="content" class="atlas-card-content">
+              <h2>Make it your map</h2>
+              <div id="map-layers" class="atlas-actions" role="group" aria-label="Map imagery"></div>
+              <div class="atlas-actions" role="group" aria-label="Map overlays">
+                <m3e-button id="roads-toggle" variant="tonal" toggle selected disabled>Roads</m3e-button>
+                <m3e-button id="names-toggle" variant="tonal" toggle selected disabled>Places</m3e-button>
+                <m3e-button id="grid-toggle" variant="tonal" toggle>Grid</m3e-button>
+              </div>
+              <m3e-form-field variant="outlined" hide-subscript="always">
+                <label slot="label" for="place-search">Find a place</label>
+                <input id="place-search" type="search" autocomplete="off" disabled />
+              </m3e-form-field>
+              <div id="place-results" class="place-results" aria-label="Place search results"></div>
+              <p class="atlas-caption" id="place-status"></p>
+            </div>
+          </m3e-card>
+          <m3e-card variant="filled" class="atlas-card navigation-card">
+            <div slot="content" class="atlas-card-content">
+              <div class="atlas-section-title"><h2>Take the clear route</h2><m3e-icon name="route" variant="rounded" aria-hidden="true"></m3e-icon></div>
+              <p class="atlas-caption">Wider roads. Fewer turns. Not necessarily the shortest way.</p>
+              <div class="atlas-actions endpoint-actions">
+                <m3e-button id="pick-start" variant="tonal" disabled>A · Set start</m3e-button>
+                <m3e-button id="pick-end" variant="tonal" disabled>B · Destination</m3e-button>
+              </div>
+              <div class="route-endpoints"><span id="start-readout">A — Not set</span><span id="end-readout">B — Not set</span></div>
+              <details class="coordinate-entry">
+                <summary>Use world coordinates</summary>
+                <p class="atlas-caption">East / north in metres, not the abbreviated grid label.</p>
+                <div class="coordinate-fields">
+                  <m3e-form-field hide-subscript="always"><label slot="label" for="coord-east">East (m)</label><input id="coord-east" type="number" step="1" /></m3e-form-field>
+                  <m3e-form-field hide-subscript="always"><label slot="label" for="coord-north">North (m)</label><input id="coord-north" type="number" step="1" /></m3e-form-field>
+                </div>
+                <div class="atlas-actions"><m3e-button id="coordinate-start" variant="text">Set A</m3e-button><m3e-button id="coordinate-end" variant="text">Set B</m3e-button><m3e-button id="coordinate-position" variant="text" disabled>Update position</m3e-button></div>
+              </details>
+              <p id="route-status" class="atlas-caption" role="status">Road data is loading.</p>
+              <div id="route-summary" hidden>
+                <div class="route-distance"><strong id="remaining-distance"></strong><span>remaining on road</span></div>
+                <div class="next-turn" aria-live="polite"><m3e-icon id="turn-icon" name="straight" variant="rounded" aria-hidden="true"></m3e-icon><div><strong id="next-instruction"></strong><span id="next-distance"></span></div></div>
+                <div class="atlas-actions"><m3e-button id="update-position" variant="filled">Update position</m3e-button><m3e-button id="fit-route" variant="tonal">Fit route</m3e-button><m3e-button id="clear-route" variant="text">Clear</m3e-button></div>
+                <p class="atlas-caption" id="snap-note"></p>
+                <details class="route-directions"><summary>All directions</summary><ol id="route-steps"></ol></details>
+              </div>
+              <p class="atlas-caption navigation-disclaimer">Manual positions only; no connection to the game. Roads are treated as two-way. Bridges, blockages and vehicle clearance are not verified.</p>
+            </div>
+          </m3e-card>
+          <details class="atlas-attribution"><summary>Map source &amp; controls</summary><p id="map-credit"></p><p id="map-license"></p><p id="map-date"></p><a id="source-link" href="https://armacalc.app/" target="_blank" rel="noreferrer">View original map source</a><p>Drag to pan. Scroll, pinch or use + / − to zoom. Arrow keys pan the focused map. Escape cancels point placement. Positions use the game’s world coordinates.</p><p>This page is unlisted, not access-controlled. Assets retain their original owners and licenses. Most maps depend on ArmaCalc; CIE Serhiivka uses a pinned local export.</p></details>
+        </aside>
+        <section class="atlas-map-shell" id="map-shell" aria-label="Interactive map">
+          <div id="map-canvas" aria-label="Map. Drag to pan, scroll to zoom. Use the coordinate fields as an alternative to clicking." tabindex="0"></div>
+          <div class="map-topline"><span class="north-indicator" aria-label="North is up">N ↑</span><span id="map-status" role="status">Loading maps…</span><m3e-button id="retry-map" variant="tonal" hidden>Try again</m3e-button></div>
+          <div class="map-tools" aria-label="Map view controls">
+            <m3e-icon-button id="zoom-in" variant="tonal" aria-label="Zoom in" title="Zoom in"><m3e-icon name="add" variant="rounded"></m3e-icon></m3e-icon-button>
+            <m3e-icon-button id="zoom-out" variant="tonal" aria-label="Zoom out" title="Zoom out"><m3e-icon name="remove" variant="rounded"></m3e-icon></m3e-icon-button>
+            <m3e-icon-button id="fit-map" variant="tonal" aria-label="Show whole map" title="Show whole map"><m3e-icon name="fit_screen" variant="rounded"></m3e-icon></m3e-icon-button>
+            <m3e-icon-button id="fullscreen-map" variant="tonal" aria-label="Toggle fullscreen" title="Fullscreen"><m3e-icon name="fullscreen" variant="rounded"></m3e-icon></m3e-icon-button>
+          </div>
+          <output id="map-coordinates">East — · North —</output>
+          <noscript><p class="map-no-script">Enable JavaScript to explore the maps.</p></noscript>
+        </section>
+      </div>
+    </main>
+  </m3e-theme>
+  <script>import "../client/maps";</script>
+</PageLayout>
