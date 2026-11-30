@@ -38,7 +38,7 @@
 .next-turn strong { font-size: 15px; }
 .next-turn span { margin-top: 3px; font-size: 13px; }
 #snap-note { margin-top: 12px; }
-#route-status[data-error], #map-status[data-error] { color: var(--md-sys-color-error); }
+#route-status[data-error], #map-status[data-error], #zone-status[data-error] { color: var(--md-sys-color-error); }
 .navigation-disclaimer { font-size: 11px; border-top: 1px solid var(--md-sys-color-outline-variant); padding-top: 12px; }
 .route-directions { margin-top: 10px; }
 #route-steps { padding-left: 23px; margin: 10px 0; }
@@ -48,7 +48,7 @@
 .atlas-attribution p { font-size: 12px; }
 .atlas-attribution a { color: var(--md-sys-color-primary); }
 .place-results { display: flex; flex-direction: column; gap: 4px; }
-.place-results:empty, #place-status:empty, #route-status:empty { display: none; }
+.place-results:empty, #place-status:empty, #route-status:empty, #zone-status:empty { display: none; }
 .place-results m3e-button { justify-content: flex-start; text-align: left; --m3e-button-label-text-font-size: 13px; }
 .atlas-map-shell { position: relative; min-width: 0; min-height: 0; isolation: isolate; overflow: hidden; border-radius: 28px; border: 1px solid var(--md-sys-color-outline-variant); background: var(--md-sys-color-surface-container-highest); }
 #map-canvas { position: absolute; inset: 0; background: transparent; font: inherit; z-index: 0; }
@@ -64,6 +64,7 @@
 .atlas .leaflet-control-scale-line { background: var(--md-sys-color-surface); color: var(--md-sys-color-on-surface); border-color: var(--md-sys-color-on-surface); border-radius: 4px; font-size: 11px; text-shadow: none; }
 .atlas .leaflet-tooltip.place-label { background: var(--md-sys-color-surface); color: var(--md-sys-color-on-surface); border: 0; box-shadow: 0 1px 4px #0003; border-radius: 6px; padding: 2px 5px; font-size: 11px; }
 .atlas .leaflet-tooltip.place-label::before { display: none; }
+.atlas .cie-zone { clip-path: url("#cie-zones-clip"); }
 .atlas .leaflet-marker-pane { z-index: 700; }
 .map-pin { display: grid; place-items: center; width: 30px; height: 30px; border: 3px solid var(--md-sys-color-surface); border-radius: 50%; background: var(--md-sys-color-primary); color: var(--md-sys-color-on-primary); font-size: 13px; font-weight: 750; box-shadow: 0 2px 8px #0006; }
 .map-pin.end { background: var(--md-sys-color-tertiary); color: var(--md-sys-color-on-tertiary); }

@@ -32,7 +32,9 @@ const backgrounds = getThemeBackgrounds("#637e54");
                 <m3e-button id="roads-toggle" variant="tonal" toggle selected disabled>Roads</m3e-button>
                 <m3e-button id="names-toggle" variant="tonal" toggle selected disabled>Places</m3e-button>
                 <m3e-button id="grid-toggle" variant="tonal" toggle>Grid</m3e-button>
+                <m3e-button id="zones-toggle" variant="tonal" toggle selected disabled hidden title="CIE red lines, denial zones (red) and protection zones (amber). Static scenario data; active HQs vary by round.">CIE zones</m3e-button>
               </div>
+              <p id="zone-status" class="atlas-caption" role="status"></p>
               <m3e-form-field variant="outlined" hide-subscript="always">
                 <label slot="label" for="place-search">Find a place</label>
                 <input id="place-search" type="search" autocomplete="off" disabled />

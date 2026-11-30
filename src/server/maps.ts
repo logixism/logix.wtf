@@ -162,6 +162,7 @@ export function createMapService(fetcher: typeof fetch = fetch) {
       layers,
       roadsUrl: meta.images.roads ? `/api/maps/${id}/roads` : null,
       namesUrl: local?.namesUrl ?? (meta.images.names ? `/api/maps/${id}/names` : null),
+      zonesUrl: local?.zonesUrl ?? null,
       attribution: [meta.credits ?? "Map data via ArmaCalc", local?.namesUrl ? `Places: ${local.attribution} (${local.license ?? "license unspecified"})` : null].filter(Boolean).join(". "),
       retrievedAt: meta.retrievedAt ?? null,
     };

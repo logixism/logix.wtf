@@ -18,7 +18,7 @@ import "@m3e/icons/rounded/flag";
 import * as L from "leaflet";
 import "leaflet/dist/leaflet.css";
 import { locateOnRoute } from "../shared/map-routing";
-import type { MapCatalog, MapLayer, MapManifest, MapPlace, MapPoint, MapRoad, MapRoute, RouteStep } from "../shared/maps";
+import type { MapCatalog, MapLayer, MapManifest, MapPlace, MapPoint, MapRoad, MapRoute, MapZone, RouteStep } from "../shared/maps";
 
 const el = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
 const button = (id: string) => el<HTMLElementTagNameMap["m3e-button"]>(id);
@@ -36,6 +36,10 @@ let imagery: L.ImageOverlay | undefined;
 let detail: L.TileLayer | undefined;
 let roads: MapRoad[] = [];
 let places: MapPlace[] = [];
+let zones: MapZone[] = [];
+let zoneOverlay: L.LayerGroup | undefined;
+let zoneRenderer: L.SVG | undefined;
+let zoneClip: SVGRectElement | undefined;
 let roadOverlay: L.LayerGroup | undefined;
 let nameOverlay: L.LayerGroup | undefined;
 let gridOverlay: L.LayerGroup | undefined;
@@ -197,6 +201,44 @@ function renderNames() {
   if (button("names-toggle").selected && !map.hasLayer(nameOverlay)) nameOverlay.addTo(map);
 }
 
+function updateZoneClip() {
+  if (!map || !manifest || !zoneClip) return;
+  const b = manifest.bounds;
+  const northWest = map.latLngToLayerPoint([b.maxZ, b.minX]);
+  const southEast = map.latLngToLayerPoint([b.minZ, b.maxX]);
+  zoneClip.setAttribute("x", String(northWest.x));
+  zoneClip.setAttribute("y", String(northWest.y));
+  zoneClip.setAttribute("width", String(southEast.x - northWest.x));
+  zoneClip.setAttribute("height", String(southEast.y - northWest.y));
+}
+function showZones() {
+  if (!map || !zoneOverlay) return;
+  const selected = button("zones-toggle").selected;
+  if (selected) zoneOverlay.addTo(map); else zoneOverlay.remove();
+  status("zone-status", selected && zones.length ? "Static zones · not live" : "");
+}
+function renderZones() {
+  zoneOverlay?.remove(); zoneRenderer?.remove();
+  zoneOverlay = undefined; zoneRenderer = undefined; zoneClip = undefined;
+  if (!map || !zones.length) return;
+  zoneRenderer = L.svg({ pane: "cie-zones", padding: 0.3 }).addTo(map);
+  const svg = map.getPane("cie-zones")!.querySelector("svg")!;
+  const clip = document.createElementNS("http://www.w3.org/2000/svg", "clipPath");
+  clip.id = "cie-zones-clip"; clip.setAttribute("clipPathUnits", "userSpaceOnUse");
+  zoneClip = document.createElementNS("http://www.w3.org/2000/svg", "rect");
+  clip.append(zoneClip); svg.append(clip); updateZoneClip();
+  zoneOverlay = L.layerGroup();
+  for (const zone of zones) {
+    const options = { renderer: zoneRenderer, className: `cie-zone cie-zone-${zone.kind}`, color: zone.kind === "protect" ? "#ffb74d" : "#ff4d4f", weight: 3, opacity: 0.95, interactive: false };
+    if (zone.kind === "red-line") {
+      L.polyline(zone.points.map(latLng), { ...options, smoothFactor: 0 }).addTo(zoneOverlay);
+    } else {
+      L.circle(latLng(zone.center), { ...options, radius: zone.radius, fillOpacity: 0.12 }).addTo(zoneOverlay);
+    }
+  }
+  showZones();
+}
+
 class EdgeSizedTiles extends L.TileLayer {
   override createTile(coords: L.Coords, done: L.DoneCallback): HTMLElement {
     const tile = super.createTile(coords, done) as HTMLImageElement;
@@ -210,6 +252,7 @@ function activateLayer(layer: MapLayer, preserveView = true) {
   const oldScale = map ? 2 ** map.getZoom() / baseResolution : undefined;
   map?.remove(); map = undefined; markers = undefined; routeLine = routeHalo = undefined;
   roadOverlay = nameOverlay = gridOverlay = undefined; detail = undefined;
+  zoneOverlay = undefined; zoneRenderer = undefined; zoneClip = undefined;
   activeLayerId = layer.id;
   for (const item of el("map-layers").querySelectorAll("m3e-button")) item.variant = item.dataset.layer === layer.id ? "filled" : "tonal";
   const extent = layer.tiles?.extent ?? manifest.bounds;
@@ -218,6 +261,8 @@ function activateLayer(layer: MapLayer, preserveView = true) {
   const b = manifest.bounds;
   bounds = L.latLngBounds([b.minZ, b.minX], [b.maxZ, b.maxX]);
   map = L.map("map-canvas", { crs, zoomControl: false, attributionControl: false, minZoom: -6, maxZoom: layer.tiles ? layer.tiles.levels.length + 1 : 3, zoomSnap: .25, zoomDelta: .5, maxBounds: bounds.pad(.15), maxBoundsViscosity: .8, preferCanvas: true });
+  const zonePane = map.createPane("cie-zones");
+  zonePane.style.zIndex = "450"; zonePane.style.pointerEvents = "none";
   if (oldCenter && oldScale) map.setView(oldCenter, Math.log2(oldScale * baseResolution), { animate: false });
   else map.fitBounds(bounds, { padding: [24, 50], animate: false });
   L.control.scale({ imperial: false, position: "bottomright", maxWidth: 110 }).addTo(map);
@@ -241,13 +286,14 @@ function activateLayer(layer: MapLayer, preserveView = true) {
   detailVisibility();
   map.on("zoomend", detailVisibility);
   map.on("moveend", renderNames);
+  map.on("zoomend moveend resize", updateZoneClip);
   map.on("mousemove", (event: L.LeafletMouseEvent) => { el("map-coordinates").textContent = coordsText({ x: event.latlng.lng, z: event.latlng.lat }); });
   map.on("click", (event: L.LeafletMouseEvent) => {
     const point = { x: event.latlng.lng, z: event.latlng.lat };
     el("map-coordinates").textContent = coordsText(point);
     if (pick) choosePoint(pick, point);
   });
-  renderOverlays(); renderMarkers();
+  renderOverlays(); renderZones(); renderMarkers();
   el("map-canvas").classList.toggle("placing", !!pick);
 }
 async function loadMap(id: string) {
@@ -255,8 +301,11 @@ async function loadMap(id: string) {
   controller.abort(); controller = new AbortController();
   const { signal } = controller;
   activeMapId = id; roadReady = false; worker?.terminate(); worker = undefined;
-  clearRoute(); map?.remove(); map = undefined; manifest = undefined; roads = []; places = [];
+  clearRoute(); map?.remove(); map = undefined; manifest = undefined; roads = []; places = []; zones = [];
   markers = undefined; routeLine = routeHalo = undefined; roadOverlay = nameOverlay = gridOverlay = undefined;
+  zoneOverlay = undefined; zoneRenderer = undefined; zoneClip = undefined;
+  button("zones-toggle").hidden = true; button("zones-toggle").disabled = true;
+  status("zone-status", "");
   el("map-layers").replaceChildren(); el("place-results").replaceChildren();
   el<HTMLInputElement>("place-search").value = ""; el<HTMLInputElement>("place-search").disabled = true;
   status("place-status", "");
@@ -294,6 +343,20 @@ async function loadMap(id: string) {
         renderNames(); status("place-status", places.length ? "" : "No place names supplied for this map.");
       }).catch(() => { if (!signal.aborted) status("place-status", "Place names could not be loaded."); });
     } else status("place-status", "No place names supplied for this map.");
+    if (data.zonesUrl) {
+      button("zones-toggle").hidden = false;
+      status("zone-status", "Loading CIE zones…");
+      void getJson<{ schema: number; zones: MapZone[] }>(data.zonesUrl, signal).then((raw) => {
+        if (generation !== loadId) return;
+        if (raw.schema !== 1 || !Array.isArray(raw.zones) || !raw.zones.length) throw new Error("Invalid CIE zones");
+        zones = raw.zones;
+        renderZones(); button("zones-toggle").disabled = false;
+      }).catch(() => {
+        if (signal.aborted) return;
+        zones = []; renderZones();
+        status("zone-status", "CIE zones unavailable.", true);
+      });
+    }
   } catch (error) {
     if (signal.aborted) return;
     status("map-status", error instanceof Error ? error.message : "Map unavailable.", true);
@@ -330,6 +393,7 @@ for (const [id, kind] of [["coordinate-start", "start"], ["coordinate-end", "end
 button("roads-toggle").addEventListener("change", () => { if (roadOverlay && map) { if (button("roads-toggle").selected) roadOverlay.addTo(map); else roadOverlay.remove(); } });
 button("names-toggle").addEventListener("change", () => { if (nameOverlay && map) { if (button("names-toggle").selected) nameOverlay.addTo(map); else nameOverlay.remove(); } });
 button("grid-toggle").addEventListener("change", () => { if (gridOverlay && map) { if (button("grid-toggle").selected) gridOverlay.addTo(map); else gridOverlay.remove(); } });
+button("zones-toggle").addEventListener("change", showZones);
 el("zoom-in").addEventListener("click", () => map?.zoomIn());
 el("zoom-out").addEventListener("click", () => map?.zoomOut());
 el("fit-map").addEventListener("click", () => { if (map && bounds) map.fitBounds(bounds, { padding: [24, 50], animate: false }); });

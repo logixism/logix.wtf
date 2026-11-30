@@ -43,6 +43,7 @@ export interface MapManifest extends MapEntry {
   layers: MapLayer[];
   roadsUrl: string | null;
   namesUrl: string | null;
+  zonesUrl: string | null;
   attribution: string;
   retrievedAt: string | null;
 }
@@ -50,6 +51,10 @@ export interface MapManifest extends MapEntry {
 // ArmaCalc exports world metres, east/north, not latitude/longitude.
 export type MapRoad = [type: number, width: number, points: number[]];
 export type MapPlace = [name: string, rank: number, x: number, z: number];
+
+export type MapZone =
+  | { kind: "red-line"; points: MapPoint[] }
+  | { kind: "deny" | "protect"; center: MapPoint; radius: number };
 
 export interface RouteStep {
   kind: "depart" | "left" | "right" | "slight-left" | "slight-right" | "straight" | "uturn" | "arrive";

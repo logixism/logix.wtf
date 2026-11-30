@@ -91,6 +91,7 @@
   ],
   "roadsUrl": "/maps/native/serhiivka/1.0.81-1/roads.json",
   "namesUrl": "/maps/native/serhiivka/1.0.81-1/names.json",
+  "zonesUrl": "/maps/native/serhiivka/1.0.81-1/zones.json",
   "attribution": "EU Conflict / Mirakuel · 1.0.81",
   "retrievedAt": "2026-11-09T02:58:40.0Z",
   "provenance": {

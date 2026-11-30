@@ -116,6 +116,76 @@ GenericEntity {
         self.assertEqual(image.getpixel((7, 7)), (50, 0, 90))
         self.assertEqual(image.getpixel((0, 4)), (0, 120, 0))
 
+    def test_red_line_uses_parent_world_points_without_closing_the_line(self):
+        layer = '''GenericEntity {
+ coords 100 10 200
+ {
+  $grp PolylineShapeEntity {
+   Boundary {
+    coords 50 20 60
+    Points {
+     ShapePoint "{GUID-A}" {
+      Position 0 0 0
+     }
+     ShapePoint "{GUID-B}" {
+      Position 10 0 20
+     }
+     ShapePoint "{GUID-C}" {
+      Position 20 0 5
+     }
+    }
+    {
+     CIE_RedLineEntity : "{GUID}Prefabs/RedLine/CIE_RedLine.et" {
+      coords 999 0 999
+     }
+    }
+   }
+  }
+ }
+}
+'''
+        self.assertEqual(maps.cie_zones([layer]), [{
+            "kind": "red-line",
+            "points": [{"x": 150, "z": 260}, {"x": 160, "z": 280}, {"x": 170, "z": 265}],
+        }])
+        with self.assertRaises(ValueError):
+            maps.cie_zones([layer.replace("coords 50 20 60", "coords 50 20 60\n    angles 0 90 0")])
+
+    def test_grouped_zones_preserve_distinct_centers_and_world_metre_radii(self):
+        layer = '''$grp CIE_SafeZoneDenyEntity : "{GUID}Prefabs/CIE/CIE_SafeZone_Deny.et" {
+ West {
+  coords 233.311 19.594 7824.505
+  SphereRadius 1500
+ }
+ East {
+  coords 9979.313 73.937 6889.779
+  SphereRadius 1500
+ }
+}
+CIE_SafeZoneProtectEntity {
+ coords 232.946 19.594 7823.866
+ SphereRadius 500
+}
+PolylineShapeEntity {
+ coords 20 0 30
+ Points {
+  ShapePoint {
+   Position 0 0 0
+  }
+  ShapePoint {
+   Position 10 0 10
+  }
+ }
+}
+'''
+        self.assertEqual(maps.cie_zones([layer]), [
+            {"kind": "deny", "center": {"x": 233.311, "z": 7824.505}, "radius": 1500},
+            {"kind": "deny", "center": {"x": 9979.313, "z": 6889.779}, "radius": 1500},
+            {"kind": "protect", "center": {"x": 232.946, "z": 7823.866}, "radius": 500},
+        ])
+        with self.assertRaises(ValueError):
+            maps.cie_zones([layer.replace("SphereRadius 1500", "")])
+
 
 if __name__ == "__main__":
     unittest.main()

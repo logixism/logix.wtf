@@ -54,6 +54,17 @@ uv run --no-project --with pillow==13.0.0 --with lz4==4.4.5 scripts/import-game-
 
 The importer refuses to overwrite an existing export. Review alignment, update the pinned manifest imports in `src/server/maps.ts`, and remove obsolete exports when replacing them. The site's code license does not relicense game assets; preserve attribution and review the authors' terms before public redistribution.
 
+### CIE red lines and zones
+
+**CIE zones** is available on Serhiivka, Udachne and Bakhmut (Skini). It shows the installed scenario's open red-line polylines, red denial circles and amber protection circles. Circles are clipped to the terrain, including bases at map edges. The toggle survives imagery changes and is hidden on maps without CIE zone data.
+
+Serhiivka and Udachne each supply two red lines, two denial zones and two protection zones. CIE Bakhmut supplies two denial and two protection zones, with no red-line entities. These are **static scenario boundaries**, not live server state: the CIE game scripts enable zones according to the round's active HQs and factions. The overlay does not alter route planning or claim that a route is safe for a faction.
+
+Source layers are the selected Serhiivka scenario's `default_conflict.layer`, Udachne's `ConflictBases.layer`, and CIE Bakhmut's `NorthMain.layer` / `SouthMain.layer`. Red lines use their parent polyline's world positions without inventing a closing edge. Sphere radii remain in world metres. Current sources use translations only; the importer rejects rotated/scaled zone hierarchies or missing explicit radii rather than guessing.
+
+Full imports include `zones.json`. To add only missing zone data to an existing matching export, append `--zones-only` to the corresponding import command. This leaves imagery untouched and refuses to overwrite an existing zone file. Pin its URL in the export manifest's `zonesUrl` field. The zone file records its source addon version and layer SHA-256 hashes.
+
+
 ### Implementation and checks
 
 - `src/pages/maps.astro`, `src/client/maps.ts`, `src/maps.css`: M3E page and Leaflet world-coordinate viewer.
@@ -61,7 +72,7 @@ The importer refuses to overwrite an existing export. Review alignment, update t
 - `src/shared/map-routing.ts`, `src/client/map-route-worker.ts`: clear-route search off the main thread and route progress.
 - `src/shared/maps.ts`: shared map and route contracts.
 
-Run `bun test src/shared/map-routing.test.ts src/server/maps.test.ts` for isolated geometry/routing and proxy-boundary tests. Run `uv run --no-project --with pillow==13.0.0 --with lz4==4.4.5 scripts/test_import_game_maps.py` for native mipmap decoding, north-up tile orientation and localized world-coordinate extraction. `bun run build` compiles the Astro page and worker. For visual verification, visit `/maps` on desktop and mobile, search a native location, switch between satellite/map and terrain, plan a connected route, update position, and zoom until detail tiles load. CSP permits same-origin workers; no external asset hosts need to be added for the viewer.
+Run `bun test src/shared/map-routing.test.ts src/server/maps.test.ts` for isolated geometry/routing and proxy-boundary tests. Run `uv run --no-project --with pillow==13.0.0 --with lz4==4.4.5 scripts/test_import_game_maps.py` for native mipmap decoding, north-up tile orientation, localized positions and CIE zone coordinates/radii. `bun run build` compiles the Astro page and worker. For visual verification, visit `/maps` on desktop and mobile, search a native location, switch imagery, toggle CIE zones, check edge clipping while zooming, change to a map without zones, and plan/update a connected route. CSP permits same-origin workers; no external asset hosts need to be added for the viewer.
 
 After editing local environment variables, restart the Astro daemon with `bun run dev stop` then `bun run dev --host 127.0.0.1 --port 4321`.
 

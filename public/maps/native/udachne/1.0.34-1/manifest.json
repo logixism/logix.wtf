@@ -14,6 +14,7 @@
   "layers": [],
   "roadsUrl": null,
   "namesUrl": "/maps/native/udachne/1.0.34-1/names.json",
+  "zonesUrl": "/maps/native/udachne/1.0.34-1/zones.json",
   "attribution": "EU Conflict · 1.0.34",
   "retrievedAt": "2026-11-17T19:14:02.0Z",
   "provenance": {

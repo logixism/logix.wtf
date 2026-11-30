@@ -30,6 +30,7 @@ PROFILES = {
         "terrain": "World/Terrain2/Terrain2.terr", "image": "World/Serhiivka_BG.edds",
         "roads": "World/CIE_Serhiivka_Conflict.topo",
         "places": ["World/CIE_Serhiivka_Conflict_Layers/Bases.layer"],
+        "zones": ["World/CIE_Serhiivka_Conflict_Layers/default_conflict.layer"],
         "strings": "Localization/CIE_Serhiivka_Loc.en_us.conf",
     },
     "kolguev": {
@@ -40,11 +41,13 @@ PROFILES = {
         "workshopId": "6530BECA1273AEAB", "credit": "EU Conflict", "license": "APL-ND",
         "width": 10240, "height": 5120,
         "places": ["worlds/CIE_Udachne_Conflict_Layers/ConflictBases.layer"],
+        "zones": ["worlds/CIE_Udachne_Conflict_Layers/ConflictBases.layer"],
         "strings": "Localization/CIE_Udachne_Localization.en_us.conf",
     },
     "bakhmut-skini": {
         "workshopId": "69D310816D6D5EBF", "credit": "Skini / CIE Team", "license": "Custom license",
         "width": 10240, "height": 10240, "places": ["Worlds/BakhmutConf_Layers/Bases.layer"],
+        "zones": ["Worlds/BakhmutConf_Layers/NorthMain.layer", "Worlds/BakhmutConf_Layers/SouthMain.layer"],
     },
     "bakhmut-front": {
         "workshopId": "6ABCC746D526376E", "credit": "LuckyGames", "license": "Custom license",
@@ -304,6 +307,82 @@ def places(layer_texts, localization, width, height):
     return sorted(result, key=lambda place: (place[1], place[0], place[2], place[3]))
 
 
+def cie_zones(layer_texts):
+    """Export placed boundaries, not guesses about which HQs are active this round."""
+    result = []
+    circle_types = {"CIE_SafeZoneDenyEntity": "deny", "CIE_SafeZoneProtectEntity": "protect"}
+
+    def world_point(position, chain):
+        point = list(map(float, position))
+        if len(point) != 3 or not all(map(math.isfinite, point)):
+            raise ValueError("Invalid zone position")
+        for node, _ in chain:
+            angles = property_value(node, "angles") or ["0", "0", "0"]
+            scale = property_value(node, "scale") or ["1"]
+            # Current CIE boundaries use translations only. Fail rather than misplace
+            # a future rotated/scaled boundary using an assumed engine Euler order.
+            if any(float(angle) % 360 != 0 for angle in angles) or any(float(value) != 1 for value in scale):
+                raise ValueError("Rotated or scaled CIE zone needs a world-transform import")
+            origin = list(map(float, property_value(node, "coords") or ["0", "0", "0"]))
+            if len(origin) != 3 or not all(map(math.isfinite, origin)):
+                raise ValueError("Invalid zone origin")
+            for axis in range(3):
+                point[axis] += origin[axis]
+        return {"x": round(point[0], 3), "z": round(point[2], 3)}
+
+    def walk(node, chain=(), inherited_type=None):
+        header = node["header"]
+        if header[:1] == ["$grp"]:
+            for child in node["children"]:
+                walk(child, chain + ((node, None),), header[1])
+            return
+        kind = inherited_type or (header[0] if header else None)
+        current = chain + ((node, kind),)
+        if kind in circle_types:
+            value = property_value(node, "SphereRadius")
+            if value is None or len(value) != 1:
+                raise ValueError("CIE zone must specify its radius explicitly")
+            radius = float(value[0])
+            if not math.isfinite(radius) or radius <= 0:
+                raise ValueError("Invalid CIE zone radius")
+            result.append({"kind": circle_types[kind], "center": world_point((0, 0, 0), current), "radius": radius})
+        elif kind == "CIE_RedLineEntity":
+            parent_index = next((i for i in range(len(chain) - 1, -1, -1) if chain[i][1] == "PolylineShapeEntity"), None)
+            if parent_index is None:
+                raise ValueError("CIE red line has no parent polyline")
+            shape = chain[parent_index][0]
+            if id(shape) not in line_nodes:
+                points = next((child for child in shape["children"] if child["header"] == ["Points"]), None)
+                if points is None or len(points["children"]) < 2:
+                    raise ValueError("CIE red line has no usable points")
+                positions = [property_value(child, "Position") for child in points["children"]]
+                if any(position is None for position in positions):
+                    raise ValueError("CIE red line point has no position")
+                result.append({"kind": "red-line", "points": [world_point(position, chain[:parent_index + 1]) for position in positions]})
+                line_nodes.add(id(shape))
+        for child in node["children"]:
+            walk(child, current)
+
+    for text in layer_texts:
+        line_nodes = set()
+        walk(config_blocks(text))
+    result.sort(key=lambda zone: {"deny": 0, "protect": 1, "red-line": 2}[zone["kind"]])
+    return result
+
+
+def zone_document(archive, profile, version):
+    paths = profile.get("zones")
+    if not paths:
+        return None
+    geometry = cie_zones([archive.read(path).decode("utf8") for path in paths])
+    if not geometry:
+        raise ValueError("Configured scenario has no CIE zones")
+    return {"schema": 1, "zones": geometry, "source": {
+        "workshopId": profile["workshopId"], "version": version,
+        "resources": {path: archive.hashes[path] for path in paths},
+    }}
+
+
 def terrain_image(archive, resource):
     terrain = archive.read(resource)
     if terrain[:4] != b"FORM" or terrain[8:12] != b"TERR" or terrain[24:28] != b"HEAD":
@@ -360,6 +439,7 @@ def main():
     parser.add_argument("map", choices=PROFILES)
     parser.add_argument("source", type=Path, help="Addon directory, or the game installation for Kolguev")
     parser.add_argument("--version", help="Steam build ID for the base game")
+    parser.add_argument("--zones-only", action="store_true", help="Add a missing zones.json to an existing matching export without re-encoding imagery")
     args = parser.parse_args()
     profile = PROFILES[args.map]
     workshop_id = profile.get("workshopId")
@@ -381,11 +461,23 @@ def main():
     # Export revision is separate from the original game's/addon's version.
     revision = f"{version}-1"
     out = Path(__file__).resolve().parent.parent / "public" / "maps" / "native" / args.map / revision
-    if out.exists():
+    if out.exists() and not args.zones_only:
         raise FileExistsError(f"Refusing to overwrite {out}")
     base = f"/maps/native/{args.map}/{revision}"
     archive = Archive(paths)
     try:
+        zone_data = zone_document(archive, profile, version)
+        if args.zones_only:
+            if zone_data is None:
+                raise ValueError("This map has no configured CIE zones")
+            existing = json.loads((out / "manifest.json").read_text(encoding="utf8"))
+            if existing["id"] != args.map or existing["provenance"]["version"] != version or existing["provenance"]["workshopId"] != workshop_id:
+                raise ValueError("Zone source does not match the existing map export")
+            with (out / "zones.json").open("x", encoding="utf8") as file:
+                json.dump(zone_data, file, ensure_ascii=False, separators=(",", ":"))
+                file.write("\n")
+            print(f"Exported {args.map}: {len(zone_data['zones'])} static CIE boundaries → {out / 'zones.json'}")
+            return
         terrain = None
         if profile.get("terrain"):
             terrain, width, height = terrain_image(archive, profile["terrain"])
@@ -412,11 +504,14 @@ def main():
             (out / "names.json").write_text(json.dumps({"schema": 1, "names": labels}, ensure_ascii=False, separators=(",", ":")) + "\n", encoding="utf8")
         if road_data is not None:
             (out / "roads.json").write_text(json.dumps({"schema": 1, "roads": road_data}, separators=(",", ":")) + "\n", encoding="utf8")
+        if zone_data is not None:
+            (out / "zones.json").write_text(json.dumps(zone_data, ensure_ascii=False, separators=(",", ":")) + "\n", encoding="utf8")
         manifest = {
             "id": args.map, "name": profile.get("name", args.map), "width": width, "height": height,
             "license": profile["license"], "sourceUrl": source_url, "bounds": bounds, "layers": layers,
             "roadsUrl": f"{base}/roads.json" if road_data is not None else None,
             "namesUrl": f"{base}/names.json" if labels else None,
+            "zonesUrl": f"{base}/zones.json" if zone_data is not None else None,
             "attribution": f"{profile['credit']} · {version}", "retrievedAt": retrieved,
             "provenance": {"workshopId": workshop_id, "version": version, "exportRevision": 1,
                 "resources": archive.hashes},
