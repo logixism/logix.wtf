@@ -1,0 +1,232 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>logix · C · Waterline</title>
+<link rel="preconnect" href="https://fonts.googleapis.com" />
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+<link href="https://fonts.googleapis.com/css2?family=Google+Sans+Flex:opsz,wght,ROND@6..144,1..1000,0..100&display=swap" rel="stylesheet" />
+<link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Rounded:opsz,wght,FILL,GRAD@20..48,100..700,0..1,-50..200&display=block" rel="stylesheet" />
+<link rel="stylesheet" href="shared/base.css" />
+<style>
+  :root { --ink: #06304d; --ink-soft: #2f6585; --aqua: #0098d6; --lime: #5cc81b; --sun: #ff9f1c; }
+  html { background: #5bb8ef; color: var(--ink); }
+  .stage {
+    display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 20px;
+    width: min(68rem, 100%); margin-inline: auto; padding: clamp(1rem, 4vw, 3rem) clamp(1rem, 4vw, 2rem) 6rem;
+  }
+  .panel { position: relative; border-radius: 26px; padding: 22px; text-shadow: 0 1px 0 rgb(255 255 255 / .5); }
+  .hero {
+    grid-column: 1 / -1; display: flex; align-items: center; gap: 28px; padding: 26px 34px;
+    margin: 2vh auto 26vh; width: min(46rem, 100%); border-radius: 40px;
+  }
+  .orb { position: relative; flex: none; width: 9.5rem; aspect-ratio: 1; border-radius: 50%; display: grid; place-items: center; }
+  .orb img { width: 82%; aspect-ratio: 1; border-radius: 50%; object-fit: cover; }
+  .orb::after {
+    content: ""; position: absolute; inset: 0; border-radius: 50%; pointer-events: none;
+    background:
+      radial-gradient(ellipse 62% 36% at 50% 20%, rgb(255 255 255 / .85), rgb(255 255 255 / .15) 68%, transparent 71%),
+      radial-gradient(circle at 50% 115%, rgb(140 255 120 / .5), transparent 50%);
+  }
+  .hello { display: inline-flex; align-items: center; gap: 6px; padding: 6px 14px 6px 8px; border-radius: 999px; font-weight: 650; font-size: 13px; }
+  .hello .icon { font-size: 18px; color: var(--sun); }
+  h1 { margin: 12px 0 8px; font-size: clamp(2.3rem, 5vw, 3.4rem); font-weight: 760; letter-spacing: -.035em; line-height: 1.02; }
+  .name {
+    display: inline-block; padding: 0 .3em .06em; border-radius: 999px; color: white;
+    text-shadow: 0 1px 2px rgb(0 60 110 / .7);
+    background:
+      linear-gradient(180deg, rgb(255 255 255 / .75) 0, rgb(255 255 255 / .2) 48%, transparent 50%),
+      radial-gradient(ellipse 80% 60% at 50% 110%, rgb(140 255 110 / .8), transparent 70%),
+      linear-gradient(180deg, #3cc8ff, #0070c9);
+    box-shadow: inset 0 0 0 1px rgb(255 255 255 / .55), inset 0 -2px 6px rgb(0 60 120 / .4), 0 4px 12px rgb(0 90 160 / .35);
+  }
+  .blurb { margin: 0; color: var(--ink-soft); font-size: 1.08rem; }
+  .blurb a { color: var(--ink); font-weight: 650; border-bottom: 2px solid var(--lime); }
+
+  .title { display: flex; align-items: center; gap: 10px; margin: 0 0 16px; font-size: 1.15rem; font-weight: 720; }
+  .bead { width: 34px; height: 34px; border-radius: 50%; display: grid; place-items: center; color: white; font-size: 19px; text-shadow: 0 1px 1px rgb(0 0 0 / .3);
+    background: radial-gradient(circle at 50% 105%, #9cff6a, transparent 55%), linear-gradient(180deg, rgb(255 255 255 / .9) 0 2%, transparent 50%), radial-gradient(circle at 50% 40%, #2fc7ff, #0067b8);
+    box-shadow: 0 3px 8px rgb(0 80 140 / .35), inset 0 0 0 1px rgb(255 255 255 / .5); }
+  .bead.green { background: radial-gradient(circle at 50% 105%, #fff38a, transparent 55%), linear-gradient(180deg, rgb(255 255 255 / .9) 0 2%, transparent 50%), radial-gradient(circle at 50% 40%, #8be33f, #2f8a0e); }
+  .bead.sun { background: radial-gradient(circle at 50% 105%, #fff1a8, transparent 55%), linear-gradient(180deg, rgb(255 255 255 / .9) 0 2%, transparent 50%), radial-gradient(circle at 50% 40%, #ffc23f, #e46b00); }
+
+  .act-art { width: 100%; aspect-ratio: 16 / 10; object-fit: cover; border-radius: 16px; display: block; box-shadow: 0 6px 18px rgb(0 60 110 / .3), 0 0 0 1px rgb(255 255 255 / .6); }
+  .art-wrap { position: relative; }
+  .art-wrap::after { content: ""; position: absolute; inset: 0; border-radius: 16px; background: linear-gradient(170deg, rgb(255 255 255 / .55), rgb(255 255 255 / .08) 40%, transparent 42%); }
+  .act-name { margin: 8px 0 0; font-size: 1.3rem; font-weight: 720; line-height: 1.15; }
+  .act-details { margin: 2px 0 0; color: var(--ink-soft); }
+  .time { display: flex; justify-content: space-between; margin-top: 14px; font-variant-numeric: tabular-nums; font-size: .9rem; color: var(--ink-soft); }
+  .time strong { color: var(--ink); }
+  .tube { --p: .3; position: relative; height: 12px; margin-top: 6px; border-radius: 999px; overflow: hidden;
+    background: linear-gradient(180deg, rgb(0 50 90 / .3), rgb(255 255 255 / .4)); box-shadow: inset 0 1px 2px rgb(0 40 70 / .45), 0 1px 0 rgb(255 255 255 / .8); }
+  .tube::before { content: ""; position: absolute; inset: 0; width: calc(var(--p) * 100%); border-radius: inherit;
+    background: linear-gradient(180deg, rgb(255 255 255 / .8) 0 40%, transparent 50%), linear-gradient(180deg, #5fd8ff, #0081d0);
+    box-shadow: 0 0 10px rgb(60 200 255 / .8); transition: width 1s; }
+  .act-go { position: absolute; top: 18px; right: 18px; width: 40px; height: 40px; border-radius: 50%; display: grid; place-items: center; }
+
+  .list { display: grid; gap: 8px; }
+  .item { display: grid; grid-template-columns: auto 1fr auto; gap: 12px; align-items: center; padding: 10px 14px 10px 10px; border-radius: 16px; }
+  .item .lead { width: 32px; height: 32px; display: grid; place-items: center; color: var(--aqua); }
+  .item b { display: block; font-weight: 680; }
+  .item small { display: block; color: var(--ink-soft); font-size: .8rem; line-height: 1.3; }
+  .item .trail { opacity: .5; font-size: 20px; }
+  .views { grid-column: 1 / -1; justify-self: center; margin: 12px 0 0; padding: 7px 16px; border-radius: 999px; color: white; font-size: 13px; text-shadow: 0 1px 2px rgb(0 40 80 / .6); }
+  @media (max-width: 56rem) {
+    .stage { grid-template-columns: 1fr; }
+    .hero { flex-direction: column; text-align: center; margin-bottom: 14vh; }
+  }
+</style>
+</head>
+<body>
+<canvas id="gl"></canvas>
+<main class="stage">
+  <section class="panel hero" data-glass="card" data-glass-bevel="34">
+    <div class="orb" data-glass="orb" data-glass-layer="1"><img src="https://api.lanyard.rest/804066391614423061.webp" alt="logix.wtf" /></div>
+    <div>
+      <span class="hello" data-glass="chip"><span class="icon">waving_hand</span>welcome aboard</span>
+      <h1>hi! i'm <span class="name" data-name>logix.wtf</span></h1>
+      <p class="blurb"><a href="https://monkeytype.com/profile/logixlol">Certified</a> professional keyboard user</p>
+    </div>
+  </section>
+
+  <section class="panel" data-glass="card">
+    <h2 class="title"><span class="bead sun icon" data-act-icon>bolt</span><span data-act-label>Right now</span></h2>
+    <a class="act-go" data-glass="chip" data-act-link target="_blank" rel="noreferrer"><span class="icon">arrow_outward</span></a>
+    <div data-active>
+      <div class="art-wrap"><img class="act-art" data-act-art alt="" /></div>
+      <p class="act-name" data-act-name></p>
+      <p class="act-details" data-act-details></p>
+      <div class="time"><strong data-act-elapsed></strong><span data-act-total></span></div>
+      <div class="tube" data-act-progress></div>
+    </div>
+    <div data-idle hidden><p class="act-name">taking a breather</p><p class="act-details">not doing anything right now :p</p></div>
+  </section>
+
+  <section class="panel" data-glass="card">
+    <h2 class="title"><span class="bead icon">code</span>stuff I worked on</h2>
+    <div class="list">
+      <a class="item" data-glass="chip" href="https://github.com/logixism/logix.wtf"><span class="lead icon">home</span><span><b>This site</b><small>Small personal page</small></span><span class="trail" data-brand="github"></span></a>
+      <a class="item" data-glass="chip" href="https://jbvalues.com/"><span class="lead icon">trending_up</span><span><b>JBValues</b><small>The #1 value list for Roblox Jailbreak</small></span><span class="trail icon">arrow_outward</span></a>
+      <a class="item" data-glass="chip" href="https://github.com/logixism/bloxchat"><span class="lead icon">chat</span><span><b>BloxChat</b><small>Roblox chat client that bypasses age verification</small></span><span class="trail icon">arrow_outward</span></a>
+    </div>
+  </section>
+
+  <section class="panel" data-glass="card">
+    <h2 class="title"><span class="bead green icon">public</span>find me elsewhere</h2>
+    <div class="list">
+      <a class="item" data-glass="chip" href="#"><span class="lead" data-brand="steam"></span><span><b>Steam</b><small>@/id/logixwtf</small></span><span class="trail icon">redeem</span></a>
+      <a class="item" data-glass="chip" href="#"><span class="lead" data-brand="roblox"></span><span><b>Roblox</b><small>@logixism</small></span><span class="trail icon">arrow_outward</span></a>
+      <a class="item" data-glass="chip" href="#"><span class="lead" data-brand="discord"></span><span><b>Discord</b><small>@logix.lol</small></span><span class="trail icon">arrow_outward</span></a>
+    </div>
+  </section>
+  <p class="views">12,481 page views</p>
+</main>
+<nav class="proto-nav"><a href="a-lagoon.html">A · Lagoon</a><a href="b-abyss.html">B · Abyss</a><a href="c-surface.html" aria-current="page">C · Surface</a></nav>
+
+<script type="module">
+import { createAquaGlass } from "./shared/glass.js";
+import "./shared/content.js";
+
+
+const scene = /* glsl */ `
+float waterY(float x, float t){
+  return u_res.y*.47 - u_scroll*.85 + sin(x*.007+t*.8)*6. + sin(x*.019-t*1.25)*3. + sin(x*.047+t*2.1)*1.4;
+}
+
+vec3 sky(vec2 p, float t, float hz){
+  float y = p.y/u_res.y + u_scroll/u_res.y*.4;
+  vec3 c = mix(vec3(.08,.42,.9), vec3(.6,.86,1.), smoothstep(-.1, .45, y));
+  vec2 sun = vec2(u_res.x*.82, u_res.y*.1 - u_scroll*.4);
+  float sd = length(p-sun);
+  c += vec3(1.,.95,.78)*(smoothstep(46., 38., sd)*.9 + exp(-sd/36.)*.8 + exp(-sd/260.)*.45);
+  float ang = atan(p.y-sun.y, p.x-sun.x);
+  c += vec3(1.,.96,.85) * pow(vnoise(vec2(ang*7., t*.1)), 3.) * exp(-sd/420.) * .35;
+
+  vec2 cp = vec2(p.x*.0024 + t*.008, (p.y+u_scroll*.4)*.0062);
+  float cl = fbm(cp) * smoothstep(-.05, .2, y) * smoothstep(.5, .25, y);
+  float cloud = smoothstep(.42, .72, cl);
+  vec3 cc = mix(vec3(1.), vec3(.72,.84,.97), smoothstep(.75, .45, fbm(cp+vec2(0,.04))));
+  c = mix(c, cc, cloud*.92);
+
+  vec2 dir = u_res*.5 - sun;
+  for(int k=0;k<5;k++){
+    float fk = float(k);
+    vec2 fp = sun + dir*(.35 + fk*.38);
+    float r = 10. + fk*16.;
+    float d = length(p-fp);
+    vec3 fc = .5+.5*cos(6.28*(fk*.18+vec3(0.,.33,.67)));
+    c += fc*(smoothstep(r, r*.6, d)*.06 + smoothstep(2., 0., abs(d-r))*.08);
+  }
+
+  float hill = hz - 2. - (54.*exp(-pow((p.x-u_res.x*.12)/230., 2.)) + 34.*exp(-pow((p.x-u_res.x*.33)/170., 2.)) + 20.*exp(-pow((p.x-u_res.x*.62)/140., 2.)));
+  if(p.y > hill){
+    float hy = clamp((p.y-hill)/50., 0., 1.);
+    vec3 g = mix(vec3(.52,.88,.3), vec3(.2,.6,.22), hy);
+    g = mix(g, vec3(.55,.78,.95), .35);
+    c = mix(c, g, smoothstep(0., 1.5, p.y-hill));
+  }
+  return c;
+}
+
+vec3 underwater(vec2 p, float t, float w){
+  float dep = (p.y - w)/u_res.y + max(u_scroll, 0.)/u_res.y*.35;
+  vec3 c = mix(vec3(.3,.88,.96), vec3(.03,.55,.8), smoothstep(0., .45, dep));
+  c = mix(c, vec3(.02,.24,.5), smoothstep(.35, 1.2, dep));
+  float sx = u_res.x*.78;
+  vec2 src = vec2(sx, w - u_res.y*.35);
+  c += vec3(.8,1.,1.) * pow(rays(p, src, t, 11.), 2.) * smoothstep(.9, 0., dep) * .55;
+  c += vec3(.7,1.,1.) * caustic(vec2(p.x, p.y*1.3)/(u_res.x*.28+220.), t*.35) * .1 * smoothstep(.8, 0., dep);
+  float near = smoothstep(26., 0., p.y - w);
+  float rip = sin(p.x*.03 + fbm(p*.01 + t*.2)*6. + t*1.5)*.5+.5;
+  c += vec3(.85,1.,1.) * near * (.25 + rip*.35);
+  vec2 b1 = bubbles(p, t, 140., .3, .28, .06, .18, 2.);
+  vec2 b2 = bubbles(p+vec2(41.,0.), t, 60., .6, .22, .05, .18, 8.);
+  vec2 b3 = bubbles(p, t, 28., .9, .12, .06, .2, 14.);
+  vec2 B = b1 + b2*.8 + b3*.5 + bursts(p);
+  B *= smoothstep(0., 12., p.y - w);
+  c += vec3(.85,1.,1.)*B.x*.55 + vec3(1.)*B.y;
+  return c;
+}
+
+vec3 scene(vec2 p){
+  float t = u_time;
+  float w = waterY(p.x, t);
+  float hz = u_res.y*.47 - u_scroll*.85;
+  vec3 above = sky(p, t, hz);
+  vec3 below = underwater(p, t, w);
+  float m = smoothstep(-1., 1., p.y - w);
+  vec3 c = mix(above, below, m);
+  float lineD = abs(p.y - w);
+  c += vec3(1.) * smoothstep(2.5, 0., lineD) * .55;
+  c -= vec3(.1,.05,0.) * smoothstep(5., 2.5, lineD) * smoothstep(0., 2.5, p.y-w);
+  return c;
+}
+`;
+
+createAquaGlass({
+  canvas: document.getElementById("gl"),
+  scene,
+  look: {
+    tint: [0.9, 0.98, 1.0],
+    tint2: [0.45, 0.9, 1.0],
+    edgeCol: [1, 1, 1],
+    shadowCol: [0.0, 0.2, 0.36],
+    refract: 0.75,
+    disp: 0.3,
+    rim: 0.65,
+    spec: 0.9,
+    gloss: 1.1,
+    shadow: 0.25,
+    bright: 1.05,
+    merge: 10,
+  },
+  kinds: {
+    card: { bevel: 24, frost: 3.0, tint: 0.34 },
+    chip: { frost: 2.0, tint: 0.22, style: 1 },
+    orb: { tint: 0.08 },
+  },
+});
+</script>
+</body>
+</html>
