@@ -277,7 +277,7 @@ void main(){
   vec2 c = texture(u_prev, uv).rg;
   float n = texture(u_prev, uv+vec2(e.x,0.)).r + texture(u_prev, uv-vec2(e.x,0.)).r
           + texture(u_prev, uv+vec2(0.,e.y)).r + texture(u_prev, uv-vec2(0.,e.y)).r;
-  float h = (n*.5 - c.g) * .985;
+  float h = (n*.5 - c.g) * .975;
   vec2 p = vec2(gl_FragCoord.x, u_simRes.y-gl_FragCoord.y)*e*u_res;
   vec2 pa = p-u_seg.xy, ba = u_seg.zw-u_seg.xy;
   float d = length(pa - ba*clamp(dot(pa,ba)/max(dot(ba,ba),1e-4), 0., 1.));
@@ -479,7 +479,7 @@ export function createAquaGlass({ canvas, scene, look = {}, kinds = {}, sceneSca
       if (tmx > -999 && (!rip.active || rip.active(tmx, tmy))) {
         if (dropFrom) {
           seg = [dropFrom[0], dropFrom[1], tmx, tmy];
-          strength = Math.min(Math.hypot(tmx - dropFrom[0], tmy - dropFrom[1]) / 40, 1) * 0.3;
+          strength = Math.min(Math.hypot(tmx - dropFrom[0], tmy - dropFrom[1]) / 40, 1) * 0.1;
         }
         dropFrom = [tmx, tmy];
       } else dropFrom = null;
