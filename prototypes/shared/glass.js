@@ -305,7 +305,8 @@ function program(gl, fs) {
   return { p, loc };
 }
 
-export function createAquaGlass({ canvas, scene, look = {}, kinds = {}, sceneScale = 0.5 }) {
+// `uniforms` maps extra float uniform names (declared by `scene`) to per-frame getters.
+export function createAquaGlass({ canvas, scene, look = {}, kinds = {}, sceneScale = 0.5, uniforms = {} }) {
   const gl = canvas.getContext("webgl2", { antialias: false, alpha: false, powerPreference: "high-performance" });
   if (!gl) {
     document.documentElement.classList.add("no-webgl");
@@ -420,6 +421,7 @@ export function createAquaGlass({ canvas, scene, look = {}, kinds = {}, sceneSca
     gl.uniform2f(sl.u_mouse, mx, my);
     gl.uniform1f(sl.u_scroll, window.scrollY);
     gl.uniform4fv(sl.u_burst, burstData);
+    for (const name in uniforms) gl.uniform1f(sl[name], uniforms[name]());
     gl.drawArrays(gl.TRIANGLES, 0, 3);
     gl.bindTexture(gl.TEXTURE_2D, tex);
     gl.generateMipmap(gl.TEXTURE_2D);
