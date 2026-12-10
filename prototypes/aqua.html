@@ -643,7 +643,7 @@ vec3 scene(vec2 p){
     col += vec3(1.) * exp(-md/140.) * .08;
   } else {
     vec2 rg = rippleGrad(p);
-    w += rg * 70.;
+    w += rg * 22.;
     float dep = w.y - WL;
     col = mix(vec3(.18,.82,1.), vec3(.0,.44,.9), smoothstep(0., V*.35, dep));
     col = mix(col, vec3(.0,.17,.52), smoothstep(V*.3, V*1., dep));
@@ -660,7 +660,7 @@ vec3 scene(vec2 p){
     vec2 mq = w/9. + vec2(0., t*.6);
     col += step(.996, hash21(floor(mq))) * smoothstep(.5, .1, length(fract(mq) - .5)) * .3;
     float lit = dot(rg, vec2(-.45, -.9));
-    col += vec3(.8,1.,1.) * clamp(lit*3., 0., .55) - vec3(.0,.08,.14) * clamp(-lit*3., 0., .35);
+    col += vec3(.85,1.,1.) * clamp(lit*1.2, 0., .18) - vec3(.0,.03,.05) * clamp(-lit*1.2, 0., .12);
   }
   float lineD = w.y - WL;
   col += vec3(1.) * smoothstep(3., 0., abs(lineD)) * .75;
