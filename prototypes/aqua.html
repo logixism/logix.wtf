@@ -327,14 +327,12 @@ html[data-activity="idle"] .spectrum i { animation: none; scale: 1 .08; }
 .desk-icon:hover .label, .desk-icon:focus-visible .label { background: #316ac5; text-shadow: none; outline: 1px dotted #fff; }
 @keyframes float { 50% { translate: 0 -8px; } }
 
-/* clipart fish swim in a fixed layer between the shader background and the page */
+/* fish sprites swim in a fixed layer between the shader background and the page */
 .aquarium { position: fixed; inset: 0; z-index: 0; overflow: hidden; pointer-events: none; }
-.fish { position: absolute; left: 0; top: 0; will-change: transform; filter: drop-shadow(0 6px 6px rgb(0 40 110 / .22)); }
-.fish img { display: block; width: 100%; height: auto; transform-origin: 55% 50%; animation: wiggle var(--wig, .9s) ease-in-out infinite alternate; }
-.fish.far { opacity: .75; filter: blur(.6px) saturate(.8) brightness(.92); }
-.fish.jelly img { animation: pulse 2.4s ease-in-out infinite; transform-origin: 50% 20%; }
-@keyframes wiggle { from { rotate: -3deg; scale: 1 1; } to { rotate: 3deg; scale: .96 1.03; } }
-@keyframes pulse { 50% { scale: 1.08 .9; } }
+.fish { position: absolute; left: 0; top: 0; will-change: transform; }
+.fish img { display: block; width: 100%; height: auto; transform-origin: 60% 50%; animation: wiggle var(--wig, .9s) ease-in-out infinite alternate; }
+.fish.far { opacity: .7; filter: saturate(.8); }
+@keyframes wiggle { from { rotate: -4deg; } to { rotate: 4deg; } }
 
 /* cursor sparkles */
 .spark { position: fixed; z-index: 25; pointer-events: none; font-size: 14px; color: #fff; text-shadow: 0 0 6px #8ff6ff, 0 0 2px #fff; }
@@ -531,27 +529,27 @@ for (const win of document.querySelectorAll(".xp")) {
   bar.addEventListener("pointerup", end); bar.addEventListener("pointercancel", end);
 }
 
-// clipart fish (public-domain Openclipart, see assets/fish/CREDITS.md), placed in the same
-// world coordinates as the shader water so they stay below the waterline while scrolling
+// Kenney fish sprites (CC0, see assets/fish/CREDITS.md), placed in the same world coordinates
+// as the shader water so they stay below the waterline while scrolling; all sprites face right
 {
   const layer = document.querySelector(".aquarium");
   const SCHOOL = [
-    { src: "clownfish", faces: 1, w: 110, speed: 46, depth: .12, phase: .1 },
-    { src: "clownfish", faces: 1, w: 80, speed: 40, depth: .16, phase: .18, far: true },
-    { src: "bluetang", faces: -1, w: 140, speed: -34, depth: .3, phase: .55 },
-    { src: "moorish", faces: -1, w: 120, speed: 28, depth: .45, phase: .3 },
-    { src: "yellowtang", faces: -1, w: 120, speed: -42, depth: .58, phase: .8 },
-    { src: "butterfly", faces: -1, w: 105, speed: 30, depth: .7, phase: .05 },
-    { src: "goldfish", faces: -1, w: 95, speed: -26, depth: .82, phase: .65, far: true },
-    { src: "angel", faces: 1, w: 85, speed: 22, depth: .38, phase: .9, far: true },
-    { src: "jelly", w: 70, speed: 6, depth: .5, phase: .22, jelly: true },
-    { src: "jelly", w: 54, speed: -5, depth: .74, phase: .72, jelly: true, far: true },
+    { src: "orange", w: 44, speed: 48, depth: .1, phase: .1 },
+    { src: "orange", w: 38, speed: 48, depth: .14, phase: .135 },
+    { src: "orange", w: 34, speed: 48, depth: .07, phase: .16 },
+    { src: "blue", w: 50, speed: -34, depth: .3, phase: .55 },
+    { src: "red", w: 46, speed: 26, depth: .45, phase: .3 },
+    { src: "pink", w: 32, speed: -44, depth: .58, phase: .8 },
+    { src: "pink", w: 28, speed: -44, depth: .62, phase: .83, far: true },
+    { src: "green", w: 44, speed: 30, depth: .7, phase: .05 },
+    { src: "brown", w: 40, speed: -14, depth: .82, phase: .65 },
+    { src: "grey", w: 48, speed: 36, depth: .38, phase: .9, far: true },
   ].map((f, i) => {
     const el = document.createElement("div");
-    el.className = `fish${f.far ? " far" : ""}${f.jelly ? " jelly" : ""}`;
+    el.className = `fish${f.far ? " far" : ""}`;
     el.style.width = `${f.w}px`;
-    el.style.setProperty("--wig", `${0.7 + (i % 4) * 0.15}s`);
-    el.innerHTML = `<img src="assets/fish/${f.src}.svg" alt="" draggable="false">`;
+    el.style.setProperty("--wig", `${0.5 + (i % 4) * 0.12}s`);
+    el.innerHTML = `<img src="assets/fish/${f.src}.png" alt="" draggable="false">`;
     layer.append(el);
     return { ...f, el };
   });
@@ -564,8 +562,8 @@ for (const win of document.querySelectorAll(".xp")) {
     for (const f of SCHOOL) {
       const span = W + f.w * 2;
       const x = ((((t * f.speed + f.phase * span) % span) + span) % span) - f.w;
-      const y = top + f.depth * (bottom - top) - cam + Math.sin(t * 0.8 + f.phase * 9) * 12 + (f.jelly ? Math.sin(t * 0.3 + f.phase * 5) * 40 : 0);
-      const flip = f.jelly ? 1 : Math.sign(f.speed) * f.faces;
+      const y = top + f.depth * (bottom - top) - cam + Math.sin(t * 0.8 + f.phase * 9) * 12;
+      const flip = Math.sign(f.speed);
       f.el.style.transform = `translate3d(${x.toFixed(1)}px, ${y.toFixed(1)}px, 0) scaleX(${flip})`;
     }
     requestAnimationFrame(swim);
