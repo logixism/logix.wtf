@@ -150,102 +150,58 @@ body::after {
 .bead.green { background: radial-gradient(circle at 50% 110%, #fff38a, transparent 55%), radial-gradient(circle at 50% 35%, #8de63f, #2b8a0e); }
 .bead.sun { background: radial-gradient(circle at 50% 110%, #fff1a8, transparent 55%), radial-gradient(circle at 50% 35%, #ffc23f, #e46b00); }
 
-/* ---------- media player: WMP 11-style "Now Playing" window ---------- */
+/* ---------- media player: silver Aqua player with a backlit LCD ---------- */
 .now-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 1.5rem; align-items: center; }
 .wmp {
-  --p: .3; position: relative; display: grid; border-radius: 9px; overflow: hidden; color: #e8f2ff; font: 12px var(--ui);
-  background: #07090d;
-  box-shadow: 0 0 0 1px #000, inset 0 0 0 1px rgb(255 255 255 / .1), 0 22px 44px rgb(0 20 70 / .5);
+  --p: .3; position: relative; display: flex; align-items: center; gap: 16px; padding: 12px 14px 12px 16px; border-radius: 20px; color: #0a2a5e; font: 12px var(--ui);
+  background:
+    repeating-linear-gradient(90deg, rgb(255 255 255 / .06) 0 1px, rgb(40 70 110 / .025) 1px 3px),
+    linear-gradient(180deg, #fbfdff, #e0e8f1 46%, #cbd6e3 54%, #eef3f8);
+  box-shadow: inset 0 1px 0 #fff, inset 0 -1px 2px rgb(60 90 130 / .3), 0 0 0 1px rgb(70 100 140 / .4), 0 16px 36px rgb(0 30 90 / .4);
 }
 .wmp [hidden] { display: none !important; }
-.wmp-bar {
-  display: flex; align-items: center; gap: 7px; height: 30px; padding: 0 5px 0 9px;
-  background: linear-gradient(#4d5462, #2a2f38 48%, #14171c 52%, #1d2128); border-bottom: 1px solid #000;
+.transport { flex: none; display: flex; align-items: center; gap: 7px; }
+.tbtn {
+  position: relative; width: 36px; aspect-ratio: 1; border-radius: 50%; display: grid; place-items: center; font-size: 21px; color: #3c5678;
+  background: linear-gradient(#fff, #dbe3ed 50%, #c4cfdd 51%, #edf2f8);
+  box-shadow: inset 0 1px 0 #fff, 0 0 0 1px rgb(60 90 130 / .45), 0 2px 4px rgb(0 30 80 / .2);
 }
-.wmp-logo {
-  flex: none; width: 18px; aspect-ratio: 1; border-radius: 50%; display: grid; place-items: center;
-  background: radial-gradient(circle at 50% 28%, #ffe3a3, #ff9a1a 55%, #c14f00); box-shadow: inset 0 1px 1px rgb(255 255 255 / .7), 0 0 0 1px rgb(0 0 0 / .6);
+.tbtn.big {
+  width: 54px; font-size: 32px; color: #fff;
+  background: radial-gradient(circle at 50% 120%, #8ff6ff, transparent 55%), radial-gradient(circle at 50% 30%, #6fc4ff, #0a46b8);
+  box-shadow: inset 0 1px 1px rgb(255 255 255 / .9), 0 0 0 1px rgb(10 50 130 / .6), 0 3px 8px rgb(0 50 150 / .4);
 }
-.wmp-logo::after { content: ""; margin-left: 2px; border-left: 7px solid #fff; border-block: 4.5px solid transparent; }
-.wmp-name { flex: 1; min-width: 0; font-weight: bold; color: #e3ebf6; text-shadow: 0 1px 0 #000; }
-.caption { display: flex; gap: 2px; }
-.caption i {
-  width: 27px; height: 19px; border-radius: 3px; display: grid; place-items: center; font-size: 14px; font-style: normal; color: #e6edf6;
-  background: linear-gradient(#5e6676, #2d323c 50%, #1d2128 51%, #393f4b); box-shadow: inset 0 1px 0 rgb(255 255 255 / .25), 0 0 0 1px #000;
+.tbtn.big::before { content: ""; position: absolute; inset: 3px 10px 52%; border-radius: 50% 50% 40% 40%; background: linear-gradient(rgb(255 255 255 / .85), rgb(255 255 255 / .05)); }
+.tbtn.big .icon { position: relative; text-shadow: 0 1px 2px rgb(0 30 90 / .5); }
+.lcd {
+  position: relative; flex: 1; min-width: 0; display: flex; align-items: center; gap: 12px; padding: 8px 14px 8px 8px; border-radius: 10px; overflow: hidden;
+  background: linear-gradient(180deg, #f6fcff, #dceefb 55%, #cae3f6);
+  box-shadow: inset 0 1px 3px rgb(20 60 110 / .45), 0 1px 0 #fff, 0 0 0 1px rgb(70 100 140 / .5);
 }
-.caption i:last-child { width: 42px; background: linear-gradient(#f4a08b, #d4472d 50%, #b2250d 51%, #e2583c); }
-.wmp-tabs {
-  display: flex; align-items: stretch; height: 30px; padding: 0 6px; overflow: hidden;
-  background: linear-gradient(#232831, #0e1116); border-bottom: 1px solid #2b333f;
-}
-.wmp-tabs > span { display: flex; align-items: center; padding: 0 12px; color: #9aabc2; font-weight: bold; white-space: nowrap; }
-.wmp-tabs > .on { color: #fff; background: linear-gradient(rgb(70 160 255 / 0), rgb(70 160 255 / .32)); box-shadow: inset 0 -2px 0 #5ab4ff; text-shadow: 0 0 8px #3a9dff; }
-.wmp-open {
-  margin: 5px 0 5px auto; display: flex; align-items: center; gap: 4px; padding: 0 10px; border-radius: 10px; color: #dff1ff; text-decoration: none; font-weight: bold;
-  background: linear-gradient(#3b83e0, #1650a8); box-shadow: inset 0 1px 0 rgb(255 255 255 / .45), 0 0 0 1px #000; transition: filter .2s;
-}
-.wmp-open:hover { filter: brightness(1.2); }
-.wmp-open .icon { font-size: 14px; }
-.wmp-view {
-  position: relative; display: flex; align-items: center; gap: 18px; min-height: 172px; padding: 18px 22px 30px; overflow: hidden;
-  background: radial-gradient(110% 90% at 25% 0%, #183a70, transparent 60%), linear-gradient(#0a1528, #020409);
-}
-.spectrum {
-  position: absolute; inset: auto 0 0; height: 62%; display: flex; align-items: flex-end; gap: 3px; padding: 0 10px; pointer-events: none; opacity: .35;
-  mask: linear-gradient(transparent, #000 70%);
-}
-.spectrum i { flex: 1; height: 100%; transform-origin: bottom; border-radius: 2px 2px 0 0; background: linear-gradient(0deg, #1660ff, #3fd4ff 60%, #e8fbff); animation: eq var(--d) ease-in-out infinite alternate; }
-@keyframes eq { 0% { scale: 1 .08; } 100% { scale: 1 var(--h, 1); } }
-html[data-activity="idle"] .spectrum i { animation: none; scale: 1 .04; }
-.wmp-art {
-  position: relative; flex: none; width: 116px; aspect-ratio: 1; object-fit: cover; border-radius: 2px;
-  box-shadow: 0 0 0 1px rgb(255 255 255 / .25), 0 10px 22px rgb(0 0 0 / .7);
-  -webkit-box-reflect: below 3px linear-gradient(transparent 62%, rgb(255 255 255 / .22));
-}
-.wmp-art:not([src]) { display: none; }
-.wmp-info { position: relative; flex: 1; min-width: 0; display: grid; gap: 4px; }
-.wmp-label { display: flex; align-items: center; gap: 5px; font-size: 11px; font-weight: bold; letter-spacing: .08em; text-transform: uppercase; color: #7fc6ff; }
-.wmp-label .icon { font-size: 15px; }
-.wmp-track, .wmp-artist { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
-.wmp-track { font-size: 24px; font-weight: bold; color: #fff; text-shadow: 0 0 14px rgb(70 160 255 / .7); }
-.wmp-artist { font-size: 14px; color: #b4c4da; }
-.wmp-seek { padding: 7px 12px 5px; background: linear-gradient(#14181f, #0b0d12); border-top: 1px solid #000; }
-.seek { position: relative; height: 5px; border-radius: 3px; background: #262d38; box-shadow: inset 0 1px 1px #000, 0 1px 0 rgb(255 255 255 / .06); }
-.seek::before { content: ""; position: absolute; inset: 0 auto 0 0; width: calc(var(--p) * 100%); border-radius: 3px; background: linear-gradient(#a6e4ff, #2b8cff 55%, #1559cc); box-shadow: 0 0 6px #3aa0ff; transition: width 1s; }
+.lcd::after { content: ""; position: absolute; inset: 0 0 52%; pointer-events: none; background: linear-gradient(rgb(255 255 255 / .55), rgb(255 255 255 / .1)); }
+.lcd-art { flex: none; width: 72px; aspect-ratio: 1; border-radius: 5px; object-fit: cover; box-shadow: 0 0 0 1px rgb(40 80 130 / .35), 0 2px 5px rgb(0 30 80 / .25); }
+.lcd-art:not([src]) { display: none; }
+.lcd-text { flex: 1; min-width: 0; display: grid; gap: 1px; text-align: center; }
+.lcd-label { display: flex; justify-content: center; align-items: center; gap: 4px; font-size: 10px; font-weight: bold; letter-spacing: .08em; text-transform: uppercase; color: #3f78b8; }
+.lcd-label .icon { font-size: 13px; }
+.lcd-track, .lcd-artist { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.lcd-track { font-size: 16px; font-weight: bold; }
+.lcd-artist { font-size: 12.5px; color: #3c5678; }
+.lcd-seek { display: flex; align-items: center; gap: 8px; margin-top: 5px; font-size: 10.5px; color: #3c5678; font-variant-numeric: tabular-nums; }
+.seek { position: relative; flex: 1; height: 7px; border-radius: 4px; background: #fff; box-shadow: inset 0 1px 2px rgb(20 60 110 / .4), 0 0 0 1px rgb(70 100 140 / .35); }
+.seek::before { content: ""; position: absolute; inset: 0 auto 0 0; width: calc(var(--p) * 100%); border-radius: 4px; background: linear-gradient(#a8dcff, #2a86e8); transition: width 1s; }
 .seek::after {
-  content: ""; position: absolute; top: 50%; left: calc(var(--p) * 100%); width: 13px; aspect-ratio: 1; translate: -50% -50%; border-radius: 50%; transition: left 1s;
-  background: radial-gradient(circle at 40% 30%, #fff, #93c9ff 50%, #2a6fd0); box-shadow: 0 0 0 1px #000, 0 0 8px #4ab0ff;
+  content: ""; position: absolute; top: 50%; left: calc(var(--p) * 100%); width: 12px; aspect-ratio: 1; translate: -50% -50%; border-radius: 50%; transition: left 1s;
+  background: radial-gradient(circle at 40% 30%, #fff, #8fc6ff 55%, #2a6fd0); box-shadow: 0 0 0 1px rgb(20 60 120 / .55), 0 1px 2px rgb(0 30 80 / .3);
 }
-html[data-activity="idle"] .seek::before, html[data-activity="idle"] .seek::after, html[data-activity="idle"] .wmp-open { display: none; }
-.wmp-controls {
-  display: grid; grid-template-columns: 1fr auto 1fr; align-items: center; gap: 10px; height: 60px; padding: 0 14px;
-  background: linear-gradient(#2a3039, #14171d 46%, #060709 54%, #111418);
+.wmp-open {
+  flex: none; width: 34px; aspect-ratio: 1; border-radius: 50%; display: grid; place-items: center; color: #fff; text-decoration: none;
+  background: radial-gradient(circle at 50% 30%, #6fc4ff, #0a46b8); box-shadow: inset 0 1px 1px #fff, 0 0 0 1px rgb(10 50 130 / .5), 0 2px 4px rgb(0 40 120 / .35);
+  transition: scale .3s var(--spring);
 }
-.grp { display: flex; align-items: center; gap: 6px; min-width: 0; }
-.grp.r { justify-content: flex-end; }
-.wmp-state { display: grid; line-height: 1.25; color: #9aabc2; white-space: nowrap; }
-.wmp-state b { color: #7fc6ff; }
-.wmp-state b::before { content: "Playing"; }
-html[data-activity="idle"] .wmp-state b::before { content: "Stopped"; }
-html[data-activity="idle"] .wmp-time { visibility: hidden; }
-.wmp-time { font-variant-numeric: tabular-nums; }
-.ctl {
-  flex: none; width: 30px; aspect-ratio: 1; border-radius: 50%; display: grid; place-items: center; font-size: 18px; color: #cdd8e8;
-  background: linear-gradient(#4b5361, #1c2028); box-shadow: inset 0 1px 0 rgb(255 255 255 / .28), 0 0 0 1px #000;
-}
-.ctl.flat { width: 24px; background: none; box-shadow: none; color: #7f8ea4; font-size: 17px; }
-.wmp-play {
-  position: relative; flex: none; width: 48px; aspect-ratio: 1; margin: 0 4px; border-radius: 50%; display: grid; place-items: center; color: #fff;
-  background: radial-gradient(circle at 50% 118%, #84e6ff, transparent 55%), radial-gradient(circle at 50% 35%, #3f8fff, #0b318c 68%, #051540);
-  box-shadow: inset 0 1px 1px rgb(255 255 255 / .8), 0 0 0 2px #000, 0 0 0 3px #3a414e, 0 0 14px rgb(60 160 255 / .65);
-  animation: wmp-throb 2.4s ease-in-out infinite;
-}
-.wmp-play::before { content: ""; position: absolute; inset: 3px 9px 52%; border-radius: 50% 50% 40% 40%; background: linear-gradient(rgb(255 255 255 / .75), rgb(255 255 255 / .04)); }
-.wmp-play .icon { position: relative; font-size: 30px; text-shadow: 0 1px 3px rgb(0 20 70 / .7); }
-html[data-activity="idle"] .wmp-play { animation: none; }
-@keyframes wmp-throb { 50% { box-shadow: inset 0 1px 1px rgb(255 255 255 / .8), 0 0 0 2px #000, 0 0 0 3px #3a414e, 0 0 24px 3px rgb(90 200 255 / .85); } }
-.vol { position: relative; flex: none; width: 64px; height: 4px; margin-left: 2px; border-radius: 2px; background: linear-gradient(90deg, #3aa0ff 72%, #262d38 72%); box-shadow: inset 0 1px 1px #000; }
-.vol::after { content: ""; position: absolute; top: 50%; left: 72%; width: 11px; aspect-ratio: 1; translate: -50% -50%; border-radius: 50%; background: radial-gradient(circle at 40% 30%, #fff, #9aa8bb); box-shadow: 0 0 0 1px #000; }
+.wmp-open:hover { scale: 1.12; }
+html[data-activity="idle"] .wmp-open { display: none; }
+.wmp-open .icon { font-size: 18px; }
 
 .counter {
   width: 15rem; padding: 14px 16px 12px; border-radius: 20px; text-align: center; color: #0a2a5e;
@@ -361,7 +317,6 @@ html[data-activity="idle"] .wmp-play { animation: none; }
   .chrome-stack > * { justify-self: center; }
   .now-row { grid-template-columns: 1fr; justify-items: center; }
   .wmp { width: 100%; }
-  .wmp-art { width: 84px; } .wmp-track { font-size: 19px; } .wmp-view { min-height: 140px; gap: 14px; padding: 16px 16px 26px; }
   .windows { grid-template-columns: 1fr; gap: 1.2rem; } .xp:nth-child(n) { margin-top: 0; }
   .section-title { justify-content: center; }
   .shelf { flex-wrap: nowrap; gap: .5rem; padding: 1.6rem .6rem 2.6rem; }
@@ -371,9 +326,9 @@ html[data-activity="idle"] .wmp-play { animation: none; }
   .desk-icon .label { font-size: 13px; }
 }
 @media (max-width: 30rem) {
-  .wmp-tabs > span:not(.on), .ctl.flat, .vol, .grp.r { display: none; }
-  .wmp-controls { grid-template-columns: 1fr auto; }
-  .wmp-art { width: 64px; }
+  .wmp { flex-wrap: wrap; justify-content: center; gap: 12px; }
+  .lcd { order: -1; flex-basis: 100%; }
+  .lcd-art { width: 56px; }
 }
 @media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation-duration: .01ms !important; animation-iteration-count: 1 !important; } .reveal { opacity: 1; transform: none; } }
 </style>
@@ -399,40 +354,26 @@ html[data-activity="idle"] .wmp-play { animation: none; }
     <h2 class="section-title reveal"><span class="bead sun"><span class="icon" data-act-icon>graphic_eq</span></span>right now</h2>
     <div class="now-row">
       <div class="wmp reveal">
-        <div class="wmp-bar">
-          <span class="wmp-logo" aria-hidden="true"></span>
-          <span class="wmp-name">logix Media Player</span>
-          <span class="caption" aria-hidden="true"><i class="icon">remove</i><i class="icon">crop_square</i><i class="icon">close</i></span>
+        <div class="transport" aria-hidden="true">
+          <span class="tbtn icon">skip_previous</span>
+          <span class="tbtn big"><span class="icon" data-play>pause</span></span>
+          <span class="tbtn icon">skip_next</span>
         </div>
-        <div class="wmp-tabs">
-          <span class="on">Now Playing</span><span aria-hidden="true">Library</span><span aria-hidden="true">Rip</span><span aria-hidden="true">Burn</span><span aria-hidden="true">Sync</span>
-          <a class="wmp-open" data-act-link target="_blank" rel="noreferrer"><span class="icon">open_in_new</span>Open</a>
-        </div>
-        <div class="wmp-view">
-          <div class="spectrum" aria-hidden="true"></div>
-          <img class="wmp-art" data-act-art alt="" />
-          <div class="wmp-info" data-active>
-            <div class="wmp-label"><span class="icon" data-act-icon>graphic_eq</span><span data-act-label>Listening for</span></div>
-            <div class="wmp-track" data-act-name></div>
-            <div class="wmp-artist" data-act-details></div>
+        <div class="lcd">
+          <img class="lcd-art" data-act-art alt="" />
+          <div class="lcd-text" data-active>
+            <div class="lcd-label"><span class="icon" data-act-icon>graphic_eq</span><span data-act-label>Listening for</span></div>
+            <div class="lcd-track" data-act-name></div>
+            <div class="lcd-artist" data-act-details></div>
+            <div class="lcd-seek"><div class="seek" data-act-progress></div><span><span data-act-elapsed>0:00</span> <span data-act-total></span></span></div>
           </div>
-          <div class="wmp-info" data-idle hidden>
-            <div class="wmp-label"><span class="icon">stop</span>Stopped</div>
-            <div class="wmp-track">taking a breather</div>
-            <div class="wmp-artist">not doing anything right now :p</div>
+          <div class="lcd-text" data-idle hidden>
+            <div class="lcd-label"><span class="icon">stop</span>stopped</div>
+            <div class="lcd-track">taking a breather</div>
+            <div class="lcd-artist">not doing anything right now :p</div>
           </div>
         </div>
-        <div class="wmp-seek"><div class="seek" data-act-progress></div></div>
-        <div class="wmp-controls">
-          <div class="grp"><span class="wmp-state"><b></b><span class="wmp-time"><span data-act-elapsed>0:00</span> <span data-act-total></span></span></span></div>
-          <div class="grp" aria-hidden="true">
-            <span class="ctl flat icon">shuffle</span><span class="ctl flat icon">repeat</span>
-            <span class="ctl icon">stop</span><span class="ctl icon">skip_previous</span>
-            <span class="wmp-play"><span class="icon" data-play>pause</span></span>
-            <span class="ctl icon">skip_next</span><span class="ctl flat icon">volume_up</span><span class="vol"></span>
-          </div>
-          <div class="grp r" aria-hidden="true"><span class="ctl flat icon">picture_in_picture_alt</span></div>
-        </div>
+        <a class="wmp-open" data-act-link target="_blank" rel="noreferrer" aria-label="Open activity"><span class="icon">arrow_outward</span></a>
       </div>
       <div class="counter reveal" style="--delay:.15s">
         <p>you are visitor number</p>
@@ -514,16 +455,6 @@ const syncPlay = () => {
 };
 syncPlay();
 new MutationObserver(syncPlay).observe(document.documentElement, { attributes: true, attributeFilter: ["data-activity"] });
-
-// visualizer bars
-const spec = document.querySelector(".spectrum");
-for (let i = 0; i < 40; i++) {
-  const b = document.createElement("i");
-  b.style.setProperty("--d", `${0.22 + ((i * 37) % 11) / 22}s`);
-  b.style.setProperty("--h", (0.35 + 0.65 * Math.abs(Math.sin(i * 0.37 + 1))).toFixed(2));
-  b.style.animationDelay = `${-i * 0.13}s`;
-  spec.append(b);
-}
 
 // odometer
 const odo = document.querySelector("[data-odo]");
