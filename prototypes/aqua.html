@@ -61,8 +61,10 @@ body::after {
 .chrome-stack > .ghost { visibility: hidden; padding: 0 .06em; }
 /* Depth and face are two text layers in one cell. The extrusion is text-shadow, not a filter,
    so it paints together with the glyphs instead of arriving later on a composited layer. */
-.chrome-word { display: inline-grid; }
-.chrome-word > * { grid-area: 1 / 1; padding: 0 .06em; }
+/* background-clip: text only fills glyph parts inside the box; with line-height 1 the "g" descender
+   falls outside it, so the layers get extra padding that the negative margins take back out of layout. */
+.chrome-word { display: inline-grid; margin: -.08em 0 -.24em; }
+.chrome-word > * { grid-area: 1 / 1; padding: .08em .06em .24em; }
 .chrome-depth {
   color: #0a379a; -webkit-text-stroke: 4px var(--navy); paint-order: stroke fill;
   text-shadow: 0 .028em 0 #0d47b8, 0 .056em 0 #0a379a, 0 .084em 0 #072a7c, 0 .1em 0 #062166;
@@ -71,7 +73,7 @@ body::after {
   display: block;
   background:
     linear-gradient(105deg, transparent 40%, rgb(255 255 255 / .95) 47%, rgb(255 255 255 / .2) 50%, transparent 56%) 0 0 / 300% 100% no-repeat,
-    linear-gradient(180deg, #fff 0%, #e4f7ff 18%, #93d4ff 42%, #0a5ad6 50%, #2a8af5 57%, #9fe0ff 78%, #f4fdff 100%);
+    linear-gradient(180deg, #fff 6%, #e4f7ff 20%, #93d4ff 38%, #0a5ad6 44%, #2a8af5 49%, #9fe0ff 65%, #f4fdff 82%);
   -webkit-background-clip: text; background-clip: text; color: transparent;
   -webkit-text-stroke: 4px var(--navy); paint-order: stroke fill;
   animation: shine 5s ease-in-out infinite;
