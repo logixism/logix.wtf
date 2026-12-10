@@ -29,7 +29,7 @@ body::after {
 
 .desk {
   width: min(72rem, 100%); margin-inline: auto;
-  padding: clamp(1rem, 3vw, 2rem) clamp(1rem, 4vw, 2.5rem) 9rem;
+  padding: clamp(1rem, 3vw, 2rem) clamp(1rem, 4vw, 2.5rem) 4rem;
   display: grid; grid-template-columns: minmax(0, 1fr); gap: clamp(3.5rem, 10vh, 7rem);
 }
 
@@ -319,34 +319,6 @@ html[data-activity="idle"] .spectrum i { animation: none; scale: 1 .08; }
 .desk-icon:hover .label, .desk-icon:focus-visible .label { background: #316ac5; text-shadow: none; outline: 1px dotted #fff; }
 @keyframes float { 50% { translate: 0 -8px; } }
 
-/* ---------- taskbar ---------- */
-.taskbar {
-  position: fixed; left: 0; right: 0; bottom: 0; z-index: 20; display: flex; align-items: stretch; height: 40px;
-  background: linear-gradient(180deg, #3d8bff 0%, #245edb 8%, #1f57d6 40%, #1a4fd0 88%, #1442b8 100%);
-  box-shadow: 0 -1px 0 #0b2f9a, inset 0 1px 0 rgb(255 255 255 / .35);
-  font: 12px var(--ui);
-}
-.start {
-  display: flex; align-items: center; gap: 6px; padding: 0 22px 0 12px; margin-right: 10px; border-radius: 0 16px 16px 0;
-  color: #fff; text-decoration: none; font: italic bold 19px var(--title); text-shadow: 1px 1px 2px rgb(0 0 0 / .5);
-  background: radial-gradient(ellipse at 50% 0%, rgb(255 255 255 / .45), transparent 60%), linear-gradient(180deg, #5ed35a, #2f9b25 50%, #25891c);
-  box-shadow: inset -2px 0 4px rgb(0 0 0 / .3), 2px 0 6px rgb(0 0 0 / .25);
-  transition: filter .2s;
-}
-.start:hover { filter: brightness(1.12); }
-.flag { display: grid; grid-template-columns: 1fr 1fr; gap: 2px; width: 20px; rotate: -6deg; skew: -6deg 0; }
-.flag i { height: 9px; border-radius: 2px 4px 2px 4px; } .flag i:nth-child(1) { background: #f35325; } .flag i:nth-child(2) { background: #81bc06; } .flag i:nth-child(3) { background: #05a6f0; } .flag i:nth-child(4) { background: #ffba08; }
-.tasks { display: flex; flex: 1; gap: 4px; align-items: center; min-width: 0; }
-.task {
-  display: flex; align-items: center; gap: 6px; height: 30px; padding: 0 12px; min-width: 0; max-width: 11rem; border-radius: 3px;
-  color: #fff; text-decoration: none; white-space: nowrap; overflow: hidden;
-  background: linear-gradient(#4b93ff, #2e6fe8); box-shadow: inset 0 1px 0 rgb(255 255 255 / .35), inset 0 0 0 1px #1d4dbf;
-}
-.task:hover { background: linear-gradient(#64a5ff, #3a7cf2); }
-.task .icon { font-size: 17px; }
-.tray { display: flex; align-items: center; gap: 10px; padding: 0 14px; color: #fff; font-variant-numeric: tabular-nums; background: linear-gradient(#18a6f8, #0d8be3); box-shadow: inset 1px 0 0 #0b5fbf, inset 2px 0 0 rgb(255 255 255 / .3); }
-.tray .icon { font-size: 17px; }
-
 /* cursor sparkles */
 .spark { position: fixed; z-index: 25; pointer-events: none; font-size: 14px; color: #fff; text-shadow: 0 0 6px #8ff6ff, 0 0 2px #fff; }
 
@@ -360,7 +332,6 @@ html[data-activity="idle"] .spectrum i { animation: none; scale: 1 .08; }
   .disc { width: 108px; } .play { width: 54px; } .play .icon { font-size: 30px; } .disc .skip { font-size: 18px; left: 6px; } .disc .skip.r { left: auto; right: 6px; }
   .lcd-art { width: 64px; height: 64px; } .lcd-time { font-size: 28px; }
   .windows { grid-template-columns: 1fr; gap: 1.2rem; } .xp:nth-child(n) { margin-top: 0; }
-  .task span:not(.icon) { display: none; }
   .section-title { justify-content: center; }
   .shelf { flex-wrap: nowrap; gap: .5rem; padding: 1.6rem .6rem 2.6rem; }
   .desk-icon { width: auto; flex: 1; min-width: 0; }
@@ -372,7 +343,7 @@ html[data-activity="idle"] .spectrum i { animation: none; scale: 1 .08; }
 @media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation-duration: .01ms !important; animation-iteration-count: 1 !important; } .reveal { opacity: 1; transform: none; } }
 </style>
 </head>
-<body id="top">
+<body>
 <canvas id="gl"></canvas>
 <main class="desk">
   <header class="hero">
@@ -470,16 +441,6 @@ html[data-activity="idle"] .spectrum i { animation: none; scale: 1 .08; }
   </section>
 </main>
 
-<nav class="taskbar" aria-label="Sections">
-  <a class="start" href="#top"><span class="flag" aria-hidden="true"><i></i><i></i><i></i><i></i></span>start</a>
-  <div class="tasks">
-    <a class="task" href="#now"><span class="icon">graphic_eq</span><span>right now</span></a>
-    <a class="task" href="#projects"><span class="icon">code</span><span>stuff I worked on</span></a>
-    <a class="task" href="#elsewhere"><span class="icon">public</span><span>find me elsewhere</span></a>
-  </div>
-  <div class="tray"><span class="icon">volume_up</span><span class="icon">wifi</span><span data-clock></span></div>
-</nav>
-
 <script type="module">
 import { createAquaGlass } from "./shared/glass.js";
 import "./shared/content.js";
@@ -531,11 +492,6 @@ const io = new IntersectionObserver((entries) => {
   }
 }, { threshold: 0.15 });
 document.querySelectorAll(".reveal").forEach((el) => io.observe(el));
-
-// clock
-const clock = document.querySelector("[data-clock]");
-const tick = () => { clock.textContent = new Date().toLocaleTimeString([], { hour: "numeric", minute: "2-digit" }); };
-tick(); setInterval(tick, 10_000);
 
 // draggable windows (mouse only; touch keeps scrolling)
 let z = 1;
