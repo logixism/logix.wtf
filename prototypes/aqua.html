@@ -48,16 +48,21 @@ body::after {
   animation: wobble 5s ease-in-out infinite;
 }
 @keyframes wobble { 50% { rotate: -1deg; translate: 0 -4px; } }
-.chrome {
-  margin: 0; font: 400 clamp(3rem, 8vw, 7rem)/1 "Titan One"; letter-spacing: .01em; white-space: nowrap;
-  filter: drop-shadow(0 3px 0 #0d47b8) drop-shadow(0 3px 0 #0a379a) drop-shadow(0 3px 0 #072a7c) drop-shadow(0 16px 20px rgb(0 30 100 / .45));
-}
+.chrome { margin: 0; font: 400 clamp(3rem, 8vw, 7rem)/1 "Titan One"; letter-spacing: .01em; white-space: nowrap; }
 /* Every name sits in the same grid cell; the hidden ones keep the cell at the widest name's width. */
 .chrome-stack { display: inline-grid; }
 .chrome-stack > * { grid-area: 1 / 1; justify-self: start; }
-.chrome-stack > .ghost { visibility: hidden; animation: none; }
+.chrome-stack > .ghost { visibility: hidden; padding: 0 .06em; }
+/* Depth and face are two text layers in one cell. The extrusion is text-shadow, not a filter,
+   so it paints together with the glyphs instead of arriving later on a composited layer. */
+.chrome-word { display: inline-grid; }
+.chrome-word > * { grid-area: 1 / 1; padding: 0 .06em; }
+.chrome-depth {
+  color: #0a379a; -webkit-text-stroke: 4px var(--navy); paint-order: stroke fill;
+  text-shadow: 0 .028em 0 #0d47b8, 0 .056em 0 #0a379a, 0 .084em 0 #072a7c, 0 .1em 0 #062166, 0 .18em .2em rgb(0 30 100 / .45);
+}
 .chrome-text {
-  display: inline-block; padding: 0 .06em;
+  display: block;
   background:
     linear-gradient(105deg, transparent 40%, rgb(255 255 255 / .95) 47%, rgb(255 255 255 / .2) 50%, transparent 56%) 0 0 / 300% 100% no-repeat,
     linear-gradient(180deg, #fff 0%, #e4f7ff 18%, #93d4ff 42%, #0a5ad6 50%, #2a8af5 57%, #9fe0ff 78%, #f4fdff 100%);
@@ -373,7 +378,7 @@ html[data-activity="idle"] .spectrum i { animation: none; scale: 1 .08; }
   <header class="hero">
     <div class="hero-copy">
       <p class="hello reveal">hi! i'm</p>
-      <h1 class="chrome reveal" style="--delay:.1s"><span class="sr-only">logix.wtf</span><span class="chrome-stack" aria-hidden="true"><span class="chrome-text" data-name>logix.wtf</span><span class="chrome-text ghost">logixism</span><span class="chrome-text ghost">logix.lol</span><span class="chrome-text ghost">logix</span></span></h1>
+      <h1 class="chrome reveal" style="--delay:.1s"><span class="sr-only">logix.wtf</span><span class="chrome-stack" aria-hidden="true"><span class="chrome-word" data-word><span class="chrome-depth">logix.wtf</span><span class="chrome-text">logix.wtf</span></span><span class="ghost">logix.wtf</span><span class="ghost">logixism</span><span class="ghost">logix.lol</span><span class="ghost">logix</span></span></h1>
       <a class="aqua reveal" style="--delay:.25s" href="https://monkeytype.com/profile/logixlol" target="_blank" rel="noreferrer"><span class="icon">verified</span><span>Certified professional keyboard user</span></a>
     </div>
     <div class="orb-wrap reveal" style="--delay:.15s">
@@ -480,6 +485,23 @@ import { createAquaGlass } from "./shared/glass.js";
 import "./shared/content.js";
 
 const reduced = matchMedia("(prefers-reduced-motion: reduce)").matches;
+
+// rotating name: depth and chrome face swap together so the extrusion never lags the letters
+{
+  const names = ["logix.wtf", "logixism", "logix.lol", "logix"];
+  const word = document.querySelector("[data-word]");
+  const layers = [...word.children];
+  let i = 0;
+  setInterval(async () => {
+    i = (i + 1) % names.length;
+    if (reduced) { for (const l of layers) l.textContent = names[i]; return; }
+    const out = word.animate([{ opacity: 1, transform: "none", filter: "blur(0)" }, { opacity: 0, transform: "translateY(-.3em) scale(.92)", filter: "blur(6px)" }], { duration: 200, easing: "cubic-bezier(.4,0,1,1)", fill: "forwards" });
+    await out.finished;
+    for (const l of layers) l.textContent = names[i];
+    out.cancel();
+    word.animate([{ opacity: 0, transform: "translateY(.35em) scale(.92)", filter: "blur(6px)" }, { opacity: 1, transform: "none", filter: "blur(0)" }], { duration: 480, easing: "cubic-bezier(.16,1,.3,1)" });
+  }, 2800);
+}
 
 // play/pause glyph follows the activity state content.js writes on <html>
 new MutationObserver(() => {
