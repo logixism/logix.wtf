@@ -34,7 +34,8 @@ body::after {
 }
 
 /* ---------- reveal ---------- */
-.reveal { opacity: 0; transform: translateY(40px) scale(.94); }
+/* Translate only: scaling a layer while it animates makes Chrome rasterize text effects at the wrong size. */
+.reveal { opacity: 0; transform: translateY(40px); }
 .reveal.in { animation: pop .9s var(--spring) forwards; animation-delay: var(--delay, 0s); }
 @keyframes pop { to { opacity: 1; transform: none; } }
 
@@ -48,9 +49,14 @@ body::after {
   animation: wobble 5s ease-in-out infinite;
 }
 @keyframes wobble { 50% { rotate: -1deg; translate: 0 -4px; } }
-.chrome { margin: 0; font: 400 clamp(3rem, 8vw, 7rem)/1 "Titan One"; letter-spacing: .01em; white-space: nowrap; }
+.chrome { position: relative; isolation: isolate; margin: 0; font: 400 clamp(3rem, 8vw, 7rem)/1 "Titan One"; letter-spacing: .01em; white-space: nowrap; }
+/* Soft ground shadow as a gradient: unlike a blurred text-shadow it stays smooth at any raster scale. */
+.chrome-stack::before {
+  content: ""; position: absolute; z-index: -1; inset: 45% -4% -35%; pointer-events: none;
+  background: radial-gradient(closest-side, rgb(0 30 100 / .32), rgb(0 30 100 / .12) 60%, transparent);
+}
 /* Every name sits in the same grid cell; the hidden ones keep the cell at the widest name's width. */
-.chrome-stack { display: inline-grid; }
+.chrome-stack { position: relative; display: inline-grid; }
 .chrome-stack > * { grid-area: 1 / 1; justify-self: start; }
 .chrome-stack > .ghost { visibility: hidden; padding: 0 .06em; }
 /* Depth and face are two text layers in one cell. The extrusion is text-shadow, not a filter,
@@ -59,7 +65,7 @@ body::after {
 .chrome-word > * { grid-area: 1 / 1; padding: 0 .06em; }
 .chrome-depth {
   color: #0a379a; -webkit-text-stroke: 4px var(--navy); paint-order: stroke fill;
-  text-shadow: 0 .028em 0 #0d47b8, 0 .056em 0 #0a379a, 0 .084em 0 #072a7c, 0 .1em 0 #062166, 0 .18em .2em rgb(0 30 100 / .45);
+  text-shadow: 0 .028em 0 #0d47b8, 0 .056em 0 #0a379a, 0 .084em 0 #072a7c, 0 .1em 0 #062166;
 }
 .chrome-text {
   display: block;
