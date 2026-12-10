@@ -17,7 +17,8 @@
   --spring: cubic-bezier(.2, 1.5, .35, 1);
 }
 html { background: #1d7fe8; color: #fff; font-family: var(--ui); scroll-behavior: smooth; }
-body { overflow-x: hidden; }
+/* Rotating decorations (orbiting bubbles) must never widen the page. */
+html, body { overflow-x: clip; }
 ::selection { background: #316ac5; color: #fff; }
 
 /* grain over everything: subtle print texture */
@@ -29,7 +30,7 @@ body::after {
 .desk {
   width: min(72rem, 100%); margin-inline: auto;
   padding: clamp(1rem, 3vw, 2rem) clamp(1rem, 4vw, 2.5rem) 9rem;
-  display: grid; gap: clamp(3.5rem, 10vh, 7rem);
+  display: grid; grid-template-columns: minmax(0, 1fr); gap: clamp(3.5rem, 10vh, 7rem);
 }
 
 /* ---------- reveal ---------- */
@@ -38,7 +39,7 @@ body::after {
 @keyframes pop { to { opacity: 1; transform: none; } }
 
 /* ---------- hero ---------- */
-.hero { min-height: calc(100svh - 7rem); display: grid; grid-template-columns: 1.35fr 1fr; align-items: center; gap: 2rem; }
+.hero { min-height: calc(100svh - 7rem); display: grid; grid-template-columns: minmax(0, 1.35fr) minmax(0, 1fr); align-items: center; gap: 2rem; }
 .hello {
   display: inline-block; margin: 0 0 .2rem .3rem; rotate: -4deg;
   font: 400 clamp(1.7rem, 4vw, 2.7rem)/1 "Titan One"; letter-spacing: .02em; color: #fff;
@@ -48,9 +49,13 @@ body::after {
 }
 @keyframes wobble { 50% { rotate: -1deg; translate: 0 -4px; } }
 .chrome {
-  margin: 0; font: 400 clamp(3.4rem, 10.5vw, 8.6rem)/1 "Titan One"; letter-spacing: .01em; white-space: nowrap;
+  margin: 0; font: 400 clamp(3rem, 8vw, 7rem)/1 "Titan One"; letter-spacing: .01em; white-space: nowrap;
   filter: drop-shadow(0 3px 0 #0d47b8) drop-shadow(0 3px 0 #0a379a) drop-shadow(0 3px 0 #072a7c) drop-shadow(0 16px 20px rgb(0 30 100 / .45));
 }
+/* Every name sits in the same grid cell; the hidden ones keep the cell at the widest name's width. */
+.chrome-stack { display: inline-grid; }
+.chrome-stack > * { grid-area: 1 / 1; justify-self: start; }
+.chrome-stack > .ghost { visibility: hidden; animation: none; }
 .chrome-text {
   display: inline-block; padding: 0 .06em;
   background:
@@ -66,6 +71,7 @@ body::after {
   margin-top: 1.4rem; padding: .8rem 1.5rem .8rem 1.1rem; border-radius: 999px;
   color: #fff; font: 700 clamp(.95rem, 2vw, 1.15rem) var(--title); text-decoration: none; text-shadow: 0 1px 2px rgb(0 40 120 / .8);
   background: linear-gradient(180deg, rgb(110 195 255 / .45), rgb(0 95 235 / .7) 55%, rgb(50 170 255 / .75));
+  -webkit-backdrop-filter: blur(6px) saturate(1.8); backdrop-filter: blur(6px) saturate(1.8);
   box-shadow: inset 0 1px 0 rgb(255 255 255 / .9), inset 0 -10px 16px rgb(120 235 255 / .55), 0 8px 18px rgb(0 60 160 / .35);
   transition: scale .4s var(--spring), box-shadow .3s;
 }
@@ -84,7 +90,19 @@ body::after {
 .aqua span { position: relative; }
 
 .orb-wrap { position: relative; justify-self: center; width: min(23rem, 72vw); aspect-ratio: 1; }
-.orb { position: absolute; inset: 9%; border-radius: 50%; display: grid; place-items: center; animation: bob 7s ease-in-out infinite; }
+/* Glass lives in CSS so the compositor scrolls it together with the page. */
+.orb {
+  position: absolute; inset: 9%; border-radius: 50%; display: grid; place-items: center; animation: bob 7s ease-in-out infinite;
+  background: radial-gradient(circle at 50% 50%, rgb(255 255 255 / .04) 55%, rgb(190 245 255 / .28) 82%, rgb(255 255 255 / .55) 100%);
+  -webkit-backdrop-filter: blur(3px) saturate(1.5) brightness(1.08); backdrop-filter: blur(3px) saturate(1.5) brightness(1.08);
+  box-shadow: inset 0 0 0 1.5px rgb(255 255 255 / .7), inset 0 -18px 40px rgb(140 255 200 / .35), inset 0 10px 30px rgb(255 255 255 / .35), 0 24px 50px rgb(0 40 120 / .3);
+}
+.orb::before {
+  content: ""; position: absolute; inset: 0; border-radius: 50%; pointer-events: none; opacity: .55; mix-blend-mode: screen;
+  background: conic-gradient(from 0deg, #ff9ce8, #8ff6ff, #fff6a8, #a8ffbf, #b9a6ff, #ff9ce8);
+  mask: radial-gradient(circle, transparent 66%, #000 69%, #000 71%, transparent 74%);
+  animation: orbit 12s linear infinite;
+}
 .orb img { width: 74%; aspect-ratio: 1; border-radius: 50%; object-fit: cover; box-shadow: 0 0 0 3px rgb(255 255 255 / .55), 0 12px 30px rgb(0 50 140 / .4); }
 .orb::after {
   content: ""; position: absolute; inset: 0; border-radius: 50%; pointer-events: none;
@@ -262,7 +280,16 @@ html[data-activity="idle"] .spectrum i { animation: none; scale: 1 .08; }
 @keyframes xpopen { 0% { opacity: 0; transform: scale(.55) translateY(30px); } 60% { opacity: 1; } 100% { opacity: 1; transform: none; } }
 
 /* ---------- desktop icons ---------- */
-.shelf { display: flex; justify-content: space-around; flex-wrap: wrap; gap: 1.5rem; padding: 2rem 1.5rem 3.2rem; border-radius: 34px; }
+.shelf {
+  position: relative; display: flex; justify-content: space-around; flex-wrap: wrap; gap: 1.5rem; padding: 2rem 1.5rem 3.2rem; border-radius: 34px;
+  background: linear-gradient(180deg, rgb(255 255 255 / .34), rgb(255 255 255 / .1) 50%, rgb(160 235 255 / .18));
+  -webkit-backdrop-filter: blur(16px) saturate(1.7); backdrop-filter: blur(16px) saturate(1.7);
+  box-shadow: inset 0 0 0 1.5px rgb(255 255 255 / .6), inset 0 2px 0 rgb(255 255 255 / .9), inset 0 -24px 40px rgb(120 220 255 / .25), 0 22px 44px rgb(0 30 90 / .3);
+}
+.shelf::before {
+  content: ""; position: absolute; left: 3%; right: 3%; top: 8px; height: 12px; border-radius: 999px; pointer-events: none;
+  background: linear-gradient(rgb(255 255 255 / .85), rgb(255 255 255 / 0));
+}
 .desk-icon { display: grid; justify-items: center; gap: 12px; width: 9rem; color: #fff; text-decoration: none; outline: none; }
 .glossy {
   --c1: #4aa8ff; --c2: #8ff6ff; --c3: #0a46b8;
@@ -312,7 +339,7 @@ html[data-activity="idle"] .spectrum i { animation: none; scale: 1 .08; }
 }
 .task:hover { background: linear-gradient(#64a5ff, #3a7cf2); }
 .task .icon { font-size: 17px; }
-.tray { display: flex; align-items: center; gap: 10px; padding: 0 14px; color: #fff; background: linear-gradient(#18a6f8, #0d8be3); box-shadow: inset 1px 0 0 #0b5fbf, inset 2px 0 0 rgb(255 255 255 / .3); }
+.tray { display: flex; align-items: center; gap: 10px; padding: 0 14px; color: #fff; font-variant-numeric: tabular-nums; background: linear-gradient(#18a6f8, #0d8be3); box-shadow: inset 1px 0 0 #0b5fbf, inset 2px 0 0 rgb(255 255 255 / .3); }
 .tray .icon { font-size: 17px; }
 
 /* cursor sparkles */
@@ -321,7 +348,8 @@ html[data-activity="idle"] .spectrum i { animation: none; scale: 1 .08; }
 @media (max-width: 56rem) {
   .hero { grid-template-columns: 1fr; text-align: center; min-height: auto; padding-top: 1rem; }
   .hero-copy { order: 2; }
-  .chrome { font-size: clamp(3rem, 15vw, 5rem); }
+  .chrome { font-size: clamp(2.6rem, 14vw, 5rem); }
+  .chrome-stack > * { justify-self: center; }
   .now-row { grid-template-columns: 1fr; justify-items: center; }
   .wmp { width: 100%; min-height: 150px; }
   .disc { width: 108px; } .play { width: 54px; } .play .icon { font-size: 30px; } .disc .skip { font-size: 18px; left: 6px; } .disc .skip.r { left: auto; right: 6px; }
@@ -345,13 +373,13 @@ html[data-activity="idle"] .spectrum i { animation: none; scale: 1 .08; }
   <header class="hero">
     <div class="hero-copy">
       <p class="hello reveal">hi! i'm</p>
-      <h1 class="chrome reveal" style="--delay:.1s"><span class="sr-only">logix.wtf</span><span class="chrome-text" data-name aria-hidden="true">logix.wtf</span></h1>
-      <a class="aqua reveal" style="--delay:.25s" data-glass="chip" data-glass-tint="0.15" href="https://monkeytype.com/profile/logixlol" target="_blank" rel="noreferrer"><span class="icon">verified</span><span>Certified professional keyboard user</span></a>
+      <h1 class="chrome reveal" style="--delay:.1s"><span class="sr-only">logix.wtf</span><span class="chrome-stack" aria-hidden="true"><span class="chrome-text" data-name>logix.wtf</span><span class="chrome-text ghost">logixism</span><span class="chrome-text ghost">logix.lol</span><span class="chrome-text ghost">logix</span></span></h1>
+      <a class="aqua reveal" style="--delay:.25s" href="https://monkeytype.com/profile/logixlol" target="_blank" rel="noreferrer"><span class="icon">verified</span><span>Certified professional keyboard user</span></a>
     </div>
     <div class="orb-wrap reveal" style="--delay:.15s">
       <div class="ring" style="--dur:22s"><i style="--x:4%;--y:22%;--s:13%"></i><i style="--x:84%;--y:70%;--s:8%"></i><i style="--x:70%;--y:2%;--s:6%"></i></div>
       <div class="ring rev" style="--dur:31s"><i style="--x:-2%;--y:62%;--s:7%"></i><i style="--x:90%;--y:30%;--s:11%"></i><i style="--x:40%;--y:92%;--s:5%"></i></div>
-      <div class="orb" data-glass="orb"><img src="https://api.lanyard.rest/804066391614423061.webp" alt="logix.wtf's avatar" /></div>
+      <div class="orb"><img src="https://api.lanyard.rest/804066391614423061.webp" alt="logix.wtf's avatar" /></div>
     </div>
   </header>
 
@@ -429,7 +457,7 @@ html[data-activity="idle"] .spectrum i { animation: none; scale: 1 .08; }
 
   <section id="elsewhere">
     <h2 class="section-title reveal"><span class="bead green"><span class="icon">public</span></span>find me elsewhere</h2>
-    <div class="shelf reveal" data-glass="card" data-glass-bevel="30">
+    <div class="shelf reveal">
       <a class="desk-icon" href="https://store.steampowered.com/wishlist/id/logixwtf/" target="_blank" rel="noreferrer"><span class="glossy cd"><span data-brand="steam"></span></span><span class="label">Steam<small>@/id/logixwtf</small></span></a>
       <a class="desk-icon" href="https://www.roblox.com/users/2947401001/profile" target="_blank" rel="noreferrer"><span class="glossy red" style="--delay:-1.3s"><span data-brand="roblox"></span></span><span class="label">Roblox<small>@logixism</small></span></a>
       <a class="desk-icon" href="https://discord.com/users/804066391614423061" target="_blank" rel="noreferrer"><span class="glossy blurple" style="--delay:-2.6s"><span data-brand="discord"></span></span><span class="label">Discord<small>@logix.lol</small></span></a>
@@ -656,11 +684,6 @@ createAquaGlass({
   canvas: document.getElementById("gl"),
   scene,
   uniforms: { u_progress: () => scrollY / Math.max(1, document.documentElement.scrollHeight - innerHeight) },
-  look: {
-    tint: [0.92, 0.98, 1.0], tint2: [0.55, 0.95, 1.0], edgeCol: [1, 1, 1], shadowCol: [0.0, 0.18, 0.4],
-    refract: 0.7, disp: 0.3, rim: 0.6, spec: 0.9, gloss: 1, iri: 0.35, shadow: 0.25, bright: 1.04, merge: 10,
-  },
-  kinds: { card: { bevel: 30, frost: 3.2, tint: 0.3 }, chip: { frost: 1.6, tint: 0.1, style: 1 }, orb: { frost: 0.8, tint: 0.06 } },
 });
 </script>
 </body>
