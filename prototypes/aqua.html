@@ -28,7 +28,7 @@ body::after {
 }
 
 .desk {
-  width: min(72rem, 100%); margin-inline: auto;
+  position: relative; z-index: 1; width: min(72rem, 100%); margin-inline: auto;
   padding: clamp(1rem, 3vw, 2rem) clamp(1rem, 4vw, 2.5rem) 4rem;
   display: grid; grid-template-columns: minmax(0, 1fr); gap: clamp(3.5rem, 10vh, 7rem);
 }
@@ -327,6 +327,15 @@ html[data-activity="idle"] .spectrum i { animation: none; scale: 1 .08; }
 .desk-icon:hover .label, .desk-icon:focus-visible .label { background: #316ac5; text-shadow: none; outline: 1px dotted #fff; }
 @keyframes float { 50% { translate: 0 -8px; } }
 
+/* clipart fish swim in a fixed layer between the shader background and the page */
+.aquarium { position: fixed; inset: 0; z-index: 0; overflow: hidden; pointer-events: none; }
+.fish { position: absolute; left: 0; top: 0; will-change: transform; filter: drop-shadow(0 6px 6px rgb(0 40 110 / .22)); }
+.fish img { display: block; width: 100%; height: auto; transform-origin: 55% 50%; animation: wiggle var(--wig, .9s) ease-in-out infinite alternate; }
+.fish.far { opacity: .75; filter: blur(.6px) saturate(.8) brightness(.92); }
+.fish.jelly img { animation: pulse 2.4s ease-in-out infinite; transform-origin: 50% 20%; }
+@keyframes wiggle { from { rotate: -3deg; scale: 1 1; } to { rotate: 3deg; scale: .96 1.03; } }
+@keyframes pulse { 50% { scale: 1.08 .9; } }
+
 /* cursor sparkles */
 .spark { position: fixed; z-index: 25; pointer-events: none; font-size: 14px; color: #fff; text-shadow: 0 0 6px #8ff6ff, 0 0 2px #fff; }
 
@@ -353,6 +362,7 @@ html[data-activity="idle"] .spectrum i { animation: none; scale: 1 .08; }
 </head>
 <body>
 <canvas id="gl"></canvas>
+<div class="aquarium" aria-hidden="true"></div>
 <main class="desk">
   <header class="hero">
     <div class="hero-copy">
@@ -521,6 +531,48 @@ for (const win of document.querySelectorAll(".xp")) {
   bar.addEventListener("pointerup", end); bar.addEventListener("pointercancel", end);
 }
 
+// clipart fish (public-domain Openclipart, see assets/fish/CREDITS.md), placed in the same
+// world coordinates as the shader water so they stay below the waterline while scrolling
+{
+  const layer = document.querySelector(".aquarium");
+  const SCHOOL = [
+    { src: "clownfish", faces: 1, w: 110, speed: 46, depth: .12, phase: .1 },
+    { src: "clownfish", faces: 1, w: 80, speed: 40, depth: .16, phase: .18, far: true },
+    { src: "bluetang", faces: -1, w: 140, speed: -34, depth: .3, phase: .55 },
+    { src: "moorish", faces: -1, w: 120, speed: 28, depth: .45, phase: .3 },
+    { src: "yellowtang", faces: -1, w: 120, speed: -42, depth: .58, phase: .8 },
+    { src: "butterfly", faces: -1, w: 105, speed: 30, depth: .7, phase: .05 },
+    { src: "goldfish", faces: -1, w: 95, speed: -26, depth: .82, phase: .65, far: true },
+    { src: "angel", faces: 1, w: 85, speed: 22, depth: .38, phase: .9, far: true },
+    { src: "jelly", w: 70, speed: 6, depth: .5, phase: .22, jelly: true },
+    { src: "jelly", w: 54, speed: -5, depth: .74, phase: .72, jelly: true, far: true },
+  ].map((f, i) => {
+    const el = document.createElement("div");
+    el.className = `fish${f.far ? " far" : ""}${f.jelly ? " jelly" : ""}`;
+    el.style.width = `${f.w}px`;
+    el.style.setProperty("--wig", `${0.7 + (i % 4) * 0.15}s`);
+    el.innerHTML = `<img src="assets/fish/${f.src}.svg" alt="" draggable="false">`;
+    layer.append(el);
+    return { ...f, el };
+  });
+  const speedScale = reduced ? 0.2 : 1;
+  const swim = (now) => {
+    const t = now / 1000 * speedScale;
+    const V = innerHeight, W = innerWidth;
+    const cam = (scrollY / Math.max(1, document.documentElement.scrollHeight - V)) * V * 0.95;
+    const top = V * 0.86 + 70, bottom = V * 1.78;
+    for (const f of SCHOOL) {
+      const span = W + f.w * 2;
+      const x = ((((t * f.speed + f.phase * span) % span) + span) % span) - f.w;
+      const y = top + f.depth * (bottom - top) - cam + Math.sin(t * 0.8 + f.phase * 9) * 12 + (f.jelly ? Math.sin(t * 0.3 + f.phase * 5) * 40 : 0);
+      const flip = f.jelly ? 1 : Math.sign(f.speed) * f.faces;
+      f.el.style.transform = `translate3d(${x.toFixed(1)}px, ${y.toFixed(1)}px, 0) scaleX(${flip})`;
+    }
+    requestAnimationFrame(swim);
+  };
+  requestAnimationFrame(swim);
+}
+
 // cursor sparkle trail
 if (!reduced) {
   const glyphs = ["✦", "✧", "⋆", "✦"], colors = ["#ffffff", "#bff6ff", "#ffd6f7", "#fff6b0"];
@@ -543,50 +595,6 @@ uniform float u_progress;
 float hillY(float x, float k, float V){
   float base = V*(.5 + k*.1);
   return base - (sin(x*(.0021 + k*.0007) + k*1.7)*V*(.075 - k*.017) + sin(x*(.0047 + k*.0011) + k*4.1)*V*.032 + (vnoise(vec2(x*.004, k*3.)) - .5)*V*.05);
-}
-
-vec4 fishes(vec2 w, float t, float WL, float V){
-  vec4 acc = vec4(0.);
-  for (int i = 0; i < 8; i++) {
-    float fi = float(i);
-    float h = hash11(fi*7.7 + 1.);
-    float dir = h > .5 ? 1. : -1.;
-    float sz = 14. + hash11(fi*3.1)*16.;
-    float span = u_res.x + 500.;
-    float x = mod(t*(28. + h*36.)*dir + hash11(fi*5.)*span, span) - 250.;
-    float y = WL + 70. + hash11(fi*9.3)*V*.8 + sin(t*.8 + fi)*12.;
-    vec2 q = (w - vec2(x, y)) / sz;
-    q.x *= dir;
-    if (dot(q, q) > 10.) continue;
-    q.y += sin(t*6. + fi + q.x*1.5)*.06*(1. - q.x);
-    float body = length(q*vec2(.82, 1.45)) - 1.;
-    float tx = -(q.x + .95);
-    float tail = max(max(-tx, tx - .75), abs(q.y) - tx*.95 - .05);
-    float d = min(body, tail);
-    float m = smoothstep(.06, -.06, d);
-    if (m <= 0.) continue;
-    float sp = mod(fi, 3.);
-    vec3 c;
-    if (sp < .5) {
-      c = vec3(1., .42, .04);
-      for (int k = 0; k < 3; k++) { float zc = k == 0 ? .45 : (k == 1 ? -.25 : -.95); float dd = abs(q.x - zc);
-        c = dd < .2 ? vec3(.03) : c; c = dd < .15 ? vec3(1.) : c; }
-    } else if (sp < 1.5) {
-      c = vec3(1., .85, .1);
-      if (q.x < -.9) c = vec3(1., .65, .05);
-    } else {
-      c = vec3(.1, .38, 1.);
-      if (q.x < -.95) c = vec3(1., .85, .1);
-      if (abs(q.y + .25 - .15*sin(q.x*3.)) < .12 && q.x > -.8 && q.x < .5) c = vec3(.02, .04, .2);
-    }
-    c *= .75 + .45*smoothstep(1., -1., q.y);
-    c += vec3(1.) * smoothstep(.35, 0., length(q - vec2(.15, -.55)))*.35;
-    c = mix(c, vec3(.02), smoothstep(-.12, .0, d)*.7);
-    float eye = length(q - vec2(.62, -.18));
-    c = eye < .14 ? vec3(.02) : c; c = eye < .05 ? vec3(1.) : c;
-    acc = vec4(mix(acc.rgb, c, m), max(acc.a, m));
-  }
-  return acc;
 }
 
 vec3 scene(vec2 p){
@@ -647,8 +655,6 @@ vec3 scene(vec2 p){
       sand += vec3(.9,1.,.9) * caustic(w/220., t*.45) * .5;
       col = mix(col, mix(sand, col, .45), smoothstep(0., 2., w.y - floorY));
     }
-    vec4 fsh = fishes(w, t, WL, V);
-    col = mix(col, fsh.rgb, fsh.a);
     vec2 B = bubbles(w, t, 140., .35, .3, .06, .18, 2.) + bubbles(w + vec2(37., 0.), t, 64., .6, .24, .05, .18, 8.) * .8 + bubbles(w, t, 30., .9, .12, .06, .2, 14.) * .5;
     col += vec3(.85,1.,1.)*B.x*.55 + vec3(1.)*B.y;
     vec2 mq = w/9. + vec2(0., t*.6);
