@@ -188,15 +188,18 @@ body::after {
 .lcd-track { font-size: 16px; font-weight: bold; }
 .lcd-artist { font-size: 12.5px; color: #3c5678; }
 .lcd-seek { display: flex; align-items: center; gap: 8px; margin-top: 5px; font-size: 10.5px; color: #3c5678; font-variant-numeric: tabular-nums; }
-/* Windows XP-style segmented progress bar, in blue */
-.seek { position: relative; flex: 1; height: 14px; border-radius: 3px; background: linear-gradient(#e8edf2, #fff 40%); box-shadow: 0 0 0 1px #6b84a6, inset 0 1px 1px rgb(0 0 0 / .12); }
+/* solid glossy chrome-blue bar (logo palette) with a shine sweeping through it */
+.seek { position: relative; flex: 1; height: 16px; border-radius: 8px; background: linear-gradient(#e8edf2, #fff 40%); box-shadow: 0 0 0 1px #6b84a6, inset 0 1px 1px rgb(0 0 0 / .12); }
 .seek::before {
-  content: ""; position: absolute; inset: 2px auto 2px 2px; border-radius: 1px;
-  width: round(down, calc(var(--p) * (100% - 4px)), 10px);
+  content: ""; position: absolute; inset: 2px auto 2px 2px; width: calc(var(--p) * (100% - 4px)); border-radius: 6px; transition: width 1s;
   background:
-    repeating-linear-gradient(90deg, transparent 0 8px, #fff 8px 10px),
-    linear-gradient(#d6efff, #6cbcff 30%, #1d74e6 55%, #3e98f6 80%, #b4e0ff);
+    linear-gradient(100deg, transparent 15%, rgb(255 255 255 / .95) 50%, transparent 85%) no-repeat,
+    linear-gradient(#e4f7ff, #93d4ff 30%, #2a8af5 48%, #0a5ad6 52%, #2a8af5 72%, #9fe0ff);
+  background-size: 45% 100%, auto;
+  animation: seek-shine 2.4s ease-in-out infinite;
+  box-shadow: inset 0 0 0 1px rgb(10 70 170 / .45), inset 0 1px 0 rgb(255 255 255 / .9);
 }
+@keyframes seek-shine { from { background-position: -100% 0, 0 0; } to { background-position: 200% 0, 0 0; } }
 .wmp-open {
   flex: none; width: 34px; aspect-ratio: 1; border-radius: 50%; display: grid; place-items: center; color: #fff; text-decoration: none;
   background: radial-gradient(circle at 50% 30%, #6fc4ff, #0a46b8); box-shadow: inset 0 1px 1px #fff, 0 0 0 1px rgb(10 50 130 / .5), 0 2px 4px rgb(0 40 120 / .35);
