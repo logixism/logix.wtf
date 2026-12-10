@@ -1,0 +1,72 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+<title>logix · 3D · Aqua 2001</title>
+<link rel="preconnect" href="https://fonts.googleapis.com" />
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+<link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Rounded:opsz,wght,FILL,GRAD@20..48,100..700,0..1,-50..200&display=block" rel="stylesheet" />
+<link rel="stylesheet" href="3d.css" />
+<style>html, body { background: #1d7fe8; }</style>
+<script type="importmap">
+{ "imports": {
+  "three": "https://cdn.jsdelivr.net/npm/three@0.187.0/build/three.module.js",
+  "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.187.0/examples/jsm/"
+} }
+</script>
+</head>
+<body>
+<canvas id="gl"></canvas>
+<nav class="sr-only" aria-label="logix.wtf">
+  <h1>hi! i'm logix.wtf</h1>
+  <a href="https://monkeytype.com/profile/logixlol">Certified professional keyboard user</a>
+  <a href="https://github.com/logixism/logix.wtf">This site</a>
+  <a href="https://jbvalues.com/">JBValues</a>
+  <a href="https://github.com/logixism/bloxchat">BloxChat</a>
+  <a href="https://store.steampowered.com/wishlist/id/logixwtf/">Steam</a>
+  <a href="https://www.roblox.com/users/2947401001/profile">Roblox</a>
+  <a href="https://discord.com/users/804066391614423061">Discord</a>
+</nav>
+<div class="hint">drag to look around · scroll to drift closer · tap the water for bubbles</div>
+<nav class="proto-nav"><a href="y2k.html" aria-current="page">Aqua 2001</a><a href="grotto.html">Grotto</a><a href="descent.html">Descent</a></nav>
+
+<script type="module">
+import { createY2K } from "./y2k.js";
+
+// Collage anchors: nx/ny are screen coordinates (-1..1) for the resting camera,
+// d is distance from it, w is width as a fraction of the visible width at d.
+const layouts = {
+  portrait: {
+    fov: 62, horizon: -0.4,
+    items: {
+      hello: { nx: -0.5, ny: 0.91, d: 9, w: 0.4, tilt: [0.18, 0.05] },
+      logo: { nx: -0.1, ny: 0.71, d: 9, w: 0.86, tilt: [0.22, 0.08, 0.04] },
+      cert: { nx: -0.2, ny: 0.585, d: 9, w: 0.72, tilt: [0.12, 0] },
+      socials: { d: 8, w: 0.2, at: [{ nx: -0.74, ny: 0.36 }, { nx: -0.74, ny: 0.15 }, { nx: -0.74, ny: -0.06 }], tilt: [0.25, 0] },
+      windows: { nx: 0.38, ny: 0.36, d: 10, w: 0.56, step: [-0.08, -0.13, 0.5], tilt: [-0.2, 0.02] },
+      player: { nx: 0.0, ny: -0.54, d: 6.4, w: 0.92, tilt: [0, -0.12] },
+      globe: { nx: 0.62, d: 11, w: 0.3, float: 0.3 },
+      monitor: { nx: 0.05, d: 13, w: 0.24, float: 0.75, tilt: [-0.25, 0] },
+    },
+  },
+  landscape: {
+    fov: 44, horizon: -0.3,
+    items: {
+      hello: { nx: -0.72, ny: 0.9, d: 10, w: 0.12, tilt: [0.2, 0.05] },
+      logo: { nx: -0.56, ny: 0.65, d: 10, w: 0.3, tilt: [0.22, 0.06, 0.04] },
+      cert: { nx: -0.58, ny: 0.47, d: 10, w: 0.25, tilt: [0.2, 0] },
+      socials: { d: 9, w: 0.075, at: [{ nx: -0.84, ny: 0.2 }, { nx: -0.7, ny: 0.2 }, { nx: -0.56, ny: 0.2 }], tilt: [0.3, 0] },
+      windows: { nx: 0.56, ny: 0.52, d: 11, w: 0.28, step: [-0.07, -0.16, 0.5], tilt: [-0.3, 0.02] },
+      player: { nx: -0.02, ny: -0.34, d: 7, w: 0.4, tilt: [0, -0.1] },
+      globe: { nx: 0.7, d: 12, w: 0.16, float: 0.3 },
+      monitor: { nx: 0.36, d: 10, w: 0.12, float: 0.75, tilt: [-0.3, 0] },
+    },
+  },
+};
+
+const world = await createY2K({ canvas: document.getElementById("gl"), layouts });
+window.__world = world;
+</script>
+</body>
+</html>
