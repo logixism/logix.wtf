@@ -642,6 +642,8 @@ vec3 scene(vec2 p){
     }
     col += vec3(1.) * exp(-md/140.) * .08;
   } else {
+    vec2 rg = rippleGrad(p);
+    w += rg * 70.;
     float dep = w.y - WL;
     col = mix(vec3(.18,.82,1.), vec3(.0,.44,.9), smoothstep(0., V*.35, dep));
     col = mix(col, vec3(.0,.17,.52), smoothstep(V*.3, V*1., dep));
@@ -657,7 +659,8 @@ vec3 scene(vec2 p){
     col += vec3(.85,1.,1.)*B.x*.55 + vec3(1.)*B.y;
     vec2 mq = w/9. + vec2(0., t*.6);
     col += step(.996, hash21(floor(mq))) * smoothstep(.5, .1, length(fract(mq) - .5)) * .3;
-    col += vec3(.7,1.,1.) * sin(md*.12 - t*5.) * exp(-md/80.) * .06;
+    float lit = dot(rg, vec2(-.45, -.9));
+    col += vec3(.8,1.,1.) * clamp(lit*3., 0., .55) - vec3(.0,.08,.14) * clamp(-lit*3., 0., .35);
   }
   float lineD = w.y - WL;
   col += vec3(1.) * smoothstep(3., 0., abs(lineD)) * .75;
@@ -670,10 +673,16 @@ vec3 scene(vec2 p){
 }
 `;
 
+const progress = () => scrollY / Math.max(1, document.documentElement.scrollHeight - innerHeight);
 createAquaGlass({
   canvas: document.getElementById("gl"),
   scene,
-  uniforms: { u_progress: () => scrollY / Math.max(1, document.documentElement.scrollHeight - innerHeight) },
+  uniforms: { u_progress: progress },
+  // ripples only start below the waterline (shader WL = V*.86, camera = progress*V*.95)
+  ripples: {
+    camera: () => progress() * innerHeight * 0.95,
+    active: (x, y) => y > innerHeight * (0.86 - progress() * 0.95) + 4,
+  },
 });
 </script>
 </body>

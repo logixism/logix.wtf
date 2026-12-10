@@ -90,6 +90,18 @@ vec2 bursts(vec2 p){
   }
   return acc;
 }
+
+// Interactive ripple height field (see the ripples option of createAquaGlass).
+// Returns the top-down screen-space height gradient at p; zero when ripples are off.
+uniform sampler2D u_ripple;
+uniform float u_rippleOn;
+vec2 rippleGrad(vec2 p){
+  if(u_rippleOn < .5) return vec2(0.);
+  vec2 uv = vec2(p.x/u_res.x, 1.-p.y/u_res.y);
+  vec2 e = 1./vec2(textureSize(u_ripple, 0));
+  return vec2(texture(u_ripple, uv+vec2(e.x,0.)).r - texture(u_ripple, uv-vec2(e.x,0.)).r,
+              texture(u_ripple, uv-vec2(0.,e.y)).r - texture(u_ripple, uv+vec2(0.,e.y)).r);
+}
 `;
 
 const SCENE_FS = (scene) => /* glsl */ `#version 300 es
@@ -249,6 +261,31 @@ void main(){
 }
 `.replace("TAU_C", "6.28318");
 
+// One step of the 2D wave equation; r = height now, g = height last step.
+// Drops are stamped along the pointer's path since the previous frame.
+const RIPPLE_FS = /* glsl */ `#version 300 es
+precision highp float;
+uniform sampler2D u_prev;
+uniform vec2 u_simRes, u_res;
+uniform vec4 u_seg;
+uniform vec2 u_drop;
+uniform float u_shift;
+out vec4 o;
+void main(){
+  vec2 e = 1./u_simRes;
+  vec2 uv = gl_FragCoord.xy*e + vec2(0., u_shift);
+  vec2 c = texture(u_prev, uv).rg;
+  float n = texture(u_prev, uv+vec2(e.x,0.)).r + texture(u_prev, uv-vec2(e.x,0.)).r
+          + texture(u_prev, uv+vec2(0.,e.y)).r + texture(u_prev, uv-vec2(0.,e.y)).r;
+  float h = (n*.5 - c.g) * .985;
+  vec2 p = vec2(gl_FragCoord.x, u_simRes.y-gl_FragCoord.y)*e*u_res;
+  vec2 pa = p-u_seg.xy, ba = u_seg.zw-u_seg.xy;
+  float d = length(pa - ba*clamp(dot(pa,ba)/max(dot(ba,ba),1e-4), 0., 1.));
+  h -= u_drop.x * smoothstep(u_drop.y, 0., d);
+  o = vec4(h, c.r, 0., 1.);
+}
+`;
+
 const VS = `#version 300 es
 in vec2 a; void main(){ gl_Position = vec4(a,0.,1.); }`;
 
@@ -306,7 +343,9 @@ function program(gl, fs) {
 }
 
 // `uniforms` maps extra float uniform names (declared by `scene`) to per-frame getters.
-export function createAquaGlass({ canvas, scene, look = {}, kinds = {}, sceneScale = 0.5, uniforms = {} }) {
+// `ripples` enables a pointer-driven wave simulation the scene reads via rippleGrad(p):
+// { camera?: () => px the scene has scrolled (ripples follow it), active?: (x, y) => bool }.
+export function createAquaGlass({ canvas, scene, look = {}, kinds = {}, sceneScale = 0.5, uniforms = {}, ripples = null }) {
   const gl = canvas.getContext("webgl2", { antialias: false, alpha: false, powerPreference: "high-performance" });
   if (!gl) {
     document.documentElement.classList.add("no-webgl");
@@ -320,6 +359,12 @@ export function createAquaGlass({ canvas, scene, look = {}, kinds = {}, sceneSca
 
   const sceneProg = program(gl, SCENE_FS(scene));
   const compProg = program(gl, COMP_FS);
+
+  const rip = ripples && gl.getExtension("EXT_color_buffer_float") ? ripples : null;
+  const simProg = rip && program(gl, RIPPLE_FS);
+  const simTex = rip ? [gl.createTexture(), gl.createTexture()] : [];
+  const simFbo = rip ? [gl.createFramebuffer(), gl.createFramebuffer()] : [];
+  let simW = 0, simH = 0, simIdx = 0, lastCam = 0, dropFrom = null, kick = null;
 
   const vbo = gl.createBuffer();
   gl.bindBuffer(gl.ARRAY_BUFFER, vbo);
@@ -349,6 +394,20 @@ export function createAquaGlass({ canvas, scene, look = {}, kinds = {}, sceneSca
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
     gl.bindFramebuffer(gl.FRAMEBUFFER, fbo);
     gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, tex, 0);
+    if (rip) {
+      simW = Math.ceil(cssW / 4);
+      simH = Math.ceil(cssH / 4);
+      for (let i = 0; i < 2; i++) {
+        gl.bindTexture(gl.TEXTURE_2D, simTex[i]);
+        gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA16F, simW, simH, 0, gl.RGBA, gl.HALF_FLOAT, null);
+        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
+        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+        gl.bindFramebuffer(gl.FRAMEBUFFER, simFbo[i]);
+        gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, simTex[i], 0);
+      }
+    }
   }
 
   // Panels
@@ -376,6 +435,7 @@ export function createAquaGlass({ canvas, scene, look = {}, kinds = {}, sceneSca
   window.addEventListener("pointerdown", (e) => {
     const i = burstIdx++ % 8;
     burstData.set([e.clientX, e.clientY, time, 1], i * 4);
+    if (rip && (!rip.active || rip.active(e.clientX, e.clientY))) kick = [e.clientX, e.clientY];
   });
 
   const reduced = matchMedia("(prefers-reduced-motion: reduce)");
@@ -410,6 +470,43 @@ export function createAquaGlass({ canvas, scene, look = {}, kinds = {}, sceneSca
       if (++count >= MAXP) break;
     }
 
+    // Ripple pass: drops follow the raw pointer; the field shifts with the scene camera.
+    if (rip) {
+      const cam = rip.camera ? rip.camera() : 0;
+      const shift = -(cam - lastCam) / cssH;
+      lastCam = cam;
+      let seg = [-1e4, -1e4, -1e4, -1e4], strength = 0, radius = 10;
+      if (tmx > -999 && (!rip.active || rip.active(tmx, tmy))) {
+        if (dropFrom) {
+          seg = [dropFrom[0], dropFrom[1], tmx, tmy];
+          strength = Math.min(Math.hypot(tmx - dropFrom[0], tmy - dropFrom[1]) / 40, 1) * 0.3;
+        }
+        dropFrom = [tmx, tmy];
+      } else dropFrom = null;
+      if (kick) {
+        seg = [kick[0], kick[1], kick[0], kick[1]];
+        strength = 1.4;
+        radius = 22;
+        kick = null;
+      }
+      gl.bindFramebuffer(gl.FRAMEBUFFER, simFbo[1 - simIdx]);
+      gl.viewport(0, 0, simW, simH);
+      gl.useProgram(simProg.p);
+      gl.activeTexture(gl.TEXTURE1);
+      gl.bindTexture(gl.TEXTURE_2D, simTex[simIdx]);
+      const rl = simProg.loc;
+      gl.uniform1i(rl.u_prev, 1);
+      gl.uniform2f(rl.u_simRes, simW, simH);
+      gl.uniform2f(rl.u_res, cssW, cssH);
+      gl.uniform4fv(rl.u_seg, seg);
+      gl.uniform2f(rl.u_drop, strength, radius);
+      gl.uniform1f(rl.u_shift, shift);
+      gl.drawArrays(gl.TRIANGLES, 0, 3);
+      simIdx = 1 - simIdx;
+      gl.bindTexture(gl.TEXTURE_2D, simTex[simIdx]);
+      gl.activeTexture(gl.TEXTURE0);
+    }
+
     // Scene pass
     gl.bindFramebuffer(gl.FRAMEBUFFER, fbo);
     gl.viewport(0, 0, sw, sh);
@@ -422,6 +519,8 @@ export function createAquaGlass({ canvas, scene, look = {}, kinds = {}, sceneSca
     gl.uniform1f(sl.u_scroll, window.scrollY);
     gl.uniform4fv(sl.u_burst, burstData);
     for (const name in uniforms) gl.uniform1f(sl[name], uniforms[name]());
+    gl.uniform1i(sl.u_ripple, 1);
+    gl.uniform1f(sl.u_rippleOn, rip ? 1 : 0);
     gl.drawArrays(gl.TRIANGLES, 0, 3);
     gl.bindTexture(gl.TEXTURE_2D, tex);
     gl.generateMipmap(gl.TEXTURE_2D);
