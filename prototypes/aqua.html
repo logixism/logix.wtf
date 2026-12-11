@@ -1070,6 +1070,18 @@ const drawFish = (ctx) => {
         ay = 2.5 * (py - f.y) - 2.2 * f.vy;
       }
     }
+    // personal space: fish ease apart instead of swimming through each other. The distance is measured on
+    // an ellipse (vertical gaps count 1.6x) since fish are long and flat, so neighbours mostly slip above
+    // or below one another.
+    for (const o of SCHOOL) {
+      if (o === f || o.x === null) continue;
+      const dx = f.x - o.x, dy = (f.y - o.y) * 1.6, d = Math.hypot(dx, dy), r = (f.w + o.w) * 0.55;
+      if (d < r && d > 0.01) {
+        const push = (900 * (1 - d / r)) / d;
+        ax += dx * push;
+        ay += dy * push;
+      }
+    }
     if (pointer) {
       const dx = f.x - pointer.x, dy = f.y - cam - pointer.y, d = Math.hypot(dx, dy);
       if (d < FLEE_R && d > 0.1) {
