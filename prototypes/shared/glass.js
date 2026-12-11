@@ -375,9 +375,10 @@ function program(gl, fs) {
 // frosts the scene smoothly. It replaces sceneScale.
 // `sprites(ctx)` draws over the scene every frame, before dithering, into a 2D canvas at scene resolution
 // whose transform maps css px (so sprites pixelate and dither with the scene).
+// `clickBubbles(x, y)` decides whether a click there releases bubbles (default: everywhere).
 // Returns { ripple(x, y, strength?), burst(x, y) }: kick the ripple field (a no-op without ripples) or release
 // a cloud of rising bubbles, as a click does; returns undefined without WebGL2.
-export function createAquaGlass({ canvas, scene, look = {}, kinds = {}, sceneScale = 0.5, uniforms = {}, ripples = null, dither = null, sprites = null }) {
+export function createAquaGlass({ canvas, scene, look = {}, kinds = {}, sceneScale = 0.5, uniforms = {}, ripples = null, dither = null, sprites = null, clickBubbles = null }) {
   const gl = canvas.getContext("webgl2", { antialias: false, alpha: false, powerPreference: "high-performance" });
   if (!gl) {
     document.documentElement.classList.add("no-webgl");
@@ -490,8 +491,7 @@ export function createAquaGlass({ canvas, scene, look = {}, kinds = {}, sceneSca
   let burstIdx = 0;
   let time = 0;
   window.addEventListener("pointerdown", (e) => {
-    const i = burstIdx++ % 8;
-    burstData.set([e.clientX, e.clientY, time, 1], i * 4);
+    if (!clickBubbles || clickBubbles(e.clientX, e.clientY)) burstData.set([e.clientX, e.clientY, time, 1], (burstIdx++ % 8) * 4);
     if (rip && (!rip.active || rip.active(e.clientX, e.clientY))) kick = [e.clientX, e.clientY, 1.4];
   });
 

@@ -670,7 +670,8 @@ vec3 scene(vec2 p){
   col += vec3(.9,1.,1.) * smoothstep(14., 0., lineD) * step(0., lineD) * (.25 + .25*vnoise(vec2(w.x*.08, t*2.)));
   float froth = step(.82, vnoise(vec2(w.x*.12 + t*.8, lineD*.3))) * smoothstep(8., 0., abs(lineD + 2.));
   col += froth * .5;
-  vec2 bb = bursts(p);
+  // bubble clouds rise only in the water and vanish at the surface
+  vec2 bb = bursts(p) * step(0., lineD);
   col += vec3(.85,1.,1.)*bb.x*.6 + vec3(1.)*bb.y;
   return col;
 }
@@ -711,19 +712,24 @@ const WIGGLE = reduced ? 0 : (4 * Math.PI) / 180; // tail swing, ±4°
 const GRAVITY = 900; // px/s², splash droplets
 const jumps = [], drops = [];
 
-// Interaction: fish scatter from the pointer, and clicking the water drops food (pellets sink in world
-// coordinates, so they scroll with the water) that nearby fish swim over to eat.
-const FLEE_R = 120, FOOD_R = 380, MAX_PELLETS = 8;
+// Interaction: fish scatter from the pointer, and clicking drops food that nearby fish swim over to eat.
+// In the water a click drops one pellet (plus the bubbles); above it, it sprinkles a pinch of flakes that
+// fall in. Pellets live in world coordinates, so they scroll with the water.
+const FLEE_R = 120, FOOD_R = 380, MAX_PELLETS = 12;
 const pellets = [];
 let pointer = null;
 addEventListener("pointermove", (e) => { pointer = { x: e.clientX, y: e.clientY }; }, { passive: true });
 document.documentElement.addEventListener("pointerleave", () => { pointer = null; });
 // a finger only scares fish while it is down
 addEventListener("pointerup", (e) => { if (e.pointerType !== "mouse") pointer = null; });
-addEventListener("pointerdown", (e) => {
-  if (e.button !== 0 || e.target.closest("a, button, .xp, .orb-wrap") || e.clientY < waterline() + 10) return;
+const dropFood = (x, y, air, vx = 0, vy = 0) => {
   if (pellets.length >= MAX_PELLETS) pellets.shift();
-  pellets.push({ x: e.clientX, y: e.clientY + camera(), ph: rand(0, 6.3), born: performance.now() });
+  pellets.push({ x, y: y + camera(), air, vx, vy, ph: rand(0, 6.3), born: performance.now() });
+};
+addEventListener("pointerdown", (e) => {
+  if (e.button !== 0 || e.target.closest("a, button, .xp")) return;
+  if (e.clientY > waterline()) dropFood(e.clientX, e.clientY, false);
+  else for (let i = 0; i < 3; i++) dropFood(e.clientX + rand(-6, 6), e.clientY, true, rand(-50, 50), rand(-160, -40));
 });
 let lastFishFrame = performance.now();
 
@@ -759,6 +765,18 @@ const drawFish = (ctx) => {
 
   for (let i = pellets.length - 1; i >= 0; i--) {
     const p = pellets[i];
+    if (p.air) {
+      // a flake tossed above the water falls in and settles into the slow sink
+      p.vy += GRAVITY * dt;
+      p.x += p.vx * dt;
+      p.y += p.vy * dt;
+      if (p.y >= V * 0.86) {
+        p.air = false;
+        p.born = now;
+        glass.ripple(p.x, wl + 6, 0.5);
+      }
+      continue;
+    }
     p.y += 22 * dt;
     p.x += Math.sin(t * 2 + p.ph) * 0.2;
     if (p.y > floor || now - p.born > 15000) pellets.splice(i, 1);
@@ -777,6 +795,7 @@ const drawFish = (ctx) => {
     // speed); the pointer pushes fish away
     let food = null, best = FOOD_R;
     for (const p of pellets) {
+      if (p.air) continue;
       const d = Math.hypot(p.x - f.x, p.y - f.y);
       if (d < best) { best = d; food = p; }
     }
@@ -860,6 +879,8 @@ const glass = createAquaGlass({
   dither: { size: 3, levels: 8 },
   // ripples only start below the waterline (shader WL = V*.86, camera = progress*V*.95)
   ripples: { camera, active: (x, y) => y > waterline() + 4 },
+  // above the water a click sprinkles fish food instead (see dropFood)
+  clickBubbles: (x, y) => y > waterline(),
 });
 
 // Leaping fish: every few seconds one fish (sometimes a little school) jumps out of the water while the
