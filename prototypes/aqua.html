@@ -133,13 +133,6 @@ body::after {
   box-shadow: inset 0 0 6px rgb(255 255 255 / .5);
 }
 
-/* ---------- section titles ---------- */
-.section-title {
-  display: flex; align-items: center; gap: .8rem; margin: 0 0 1.6rem; rotate: -1.5deg; transform-origin: left;
-  font: 400 clamp(2rem, 5vw, 3.2rem)/1 "Titan One"; color: #fff;
-  -webkit-text-stroke: 6px var(--navy); paint-order: stroke fill;
-  text-shadow: 0 4px 0 #062166, 0 12px 24px rgb(0 30 100 / .35);
-}
 .bead {
   flex: none; width: 1.3em; aspect-ratio: 1; border-radius: 50%; display: grid; place-items: center;
   background: radial-gradient(circle at 50% 110%, #a6ff6e, transparent 55%), radial-gradient(circle at 50% 35%, #45c6ff, #0657c8);
@@ -151,7 +144,6 @@ body::after {
 .bead.sun { background: radial-gradient(circle at 50% 110%, #fff1a8, transparent 55%), radial-gradient(circle at 50% 35%, #ffc23f, #e46b00); }
 
 /* ---------- media player: silver Aqua player with a backlit LCD ---------- */
-.now-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 1.5rem; align-items: center; }
 .wmp {
   --p: .3; position: relative; display: flex; align-items: center; gap: 16px; padding: 12px 14px 12px 16px; border-radius: 20px; color: #0a2a5e; font: 12px var(--ui);
   background:
@@ -209,20 +201,25 @@ body::after {
 html[data-activity="idle"] .wmp-open { display: none; }
 .wmp-open .icon { font-size: 18px; }
 
-.counter {
-  width: 15rem; padding: 14px 16px 12px; border-radius: 20px; text-align: center; color: #0a2a5e;
-  background: linear-gradient(180deg, #f9fcff, #c9d6e4 50%, #e8eef6);
-  box-shadow: inset 0 1px 0 #fff, 0 14px 30px rgb(0 30 90 / .4), 0 0 0 1px rgb(70 100 140 / .45);
-  rotate: 2deg;
-}
+.xp .wmp { border-radius: 0 0 2px 2px; box-shadow: none; }
+
+.counter { display: grid; justify-items: center; gap: 2px; padding: 14px 16px 12px; text-align: center; }
 .counter p { margin: 0; font: bold 11px var(--ui); letter-spacing: .06em; text-transform: uppercase; color: #3f5f86; }
 .odo { display: flex; justify-content: center; gap: 3px; margin: 8px 0; padding: 6px; border-radius: 8px; background: #101418; box-shadow: inset 0 2px 6px #000, 0 0 0 2px #b8c4d0; }
 .odo span { position: relative; width: 22px; height: 32px; overflow: hidden; border-radius: 3px; background: #1d2a1d; }
 .odo span > b { position: absolute; inset: 0 0 auto; display: grid; font: bold 24px/32px "Courier New", monospace; color: #59ff4a; text-shadow: 0 0 6px #59ff4a; transition: translate 2.2s var(--spring); }
 .counter small { font: 11px var(--ui); color: #56708f; }
 
+/* ---------- underwater desktop: every block is a window ---------- */
+.desktop { display: grid; grid-template-columns: repeat(12, minmax(0, 1fr)); gap: 3.5rem 1.5rem; align-items: start; }
+.w-player { grid-column: 1 / span 8; --rot: -1deg; }
+.w-counter { grid-column: 9 / span 4; justify-self: center; width: min(100%, 17rem); margin-top: 2.5rem; --rot: 2.5deg; }
+.w-proj { grid-column: span 4; }
+.w-proj.p1 { --rot: -2deg; } .w-proj.p2 { --rot: 1.5deg; margin-top: 2.5rem; } .w-proj.p3 { --rot: -1deg; margin-top: 1rem; }
+.w-msn { grid-column: 2 / span 6; --rot: -1deg; }
+.msn-toast { grid-column: 9 / span 4; align-self: end; width: min(100%, 15rem); }
+
 /* ---------- XP windows ---------- */
-.windows { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 1.5rem; align-items: start; }
 .xp {
   --r: 9px; position: relative; display: flex; flex-direction: column; color: #000; font: 12px var(--ui);
   border-radius: var(--r) var(--r) 4px 4px; background: #0842d8; padding: 0 3px 3px;
@@ -230,7 +227,6 @@ html[data-activity="idle"] .wmp-open { display: none; }
   rotate: var(--rot, 0deg); translate: var(--dx, 0) calc(var(--dy, 0px) + var(--lift, 0px));
   transition: box-shadow .3s, rotate .5s var(--spring);
 }
-.xp:nth-child(1) { --rot: -2deg; } .xp:nth-child(2) { --rot: 1.5deg; margin-top: 2.5rem; } .xp:nth-child(3) { --rot: -1deg; margin-top: 1rem; }
 .xp:hover { --rot: 0deg; box-shadow: 0 26px 60px rgb(0 30 90 / .55), inset 0 0 0 1px #0831d9; }
 .xp.dragging { transition: none; box-shadow: 0 34px 70px rgb(0 30 90 / .6), inset 0 0 0 1px #0831d9; }
 .xp-title {
@@ -268,12 +264,10 @@ html[data-activity="idle"] .wmp-open { display: none; }
 .xp-status { display: flex; justify-content: space-between; align-items: center; padding: 3px 6px; font-size: 11px; }
 .xp-status span { display: inline-flex; align-items: center; gap: 3px; }
 .xp-status .icon { font-size: 13px; color: #1c6ce0; }
-.windows .reveal.in { animation-name: xpopen; }
+.xp.reveal.in { animation-name: xpopen; }
 @keyframes xpopen { 0% { opacity: 0; transform: scale(.55) translateY(30px); } 60% { opacity: 1; } 100% { opacity: 1; transform: none; } }
 
 /* ---------- socials: Messenger-style contact list ---------- */
-.msn-row { display: grid; grid-template-columns: minmax(0, 28rem) 15rem; justify-content: center; align-items: end; gap: 2.5rem; }
-.xp.msn { --rot: -1deg; margin-top: 0; }
 .msn .xp-body { background: linear-gradient(#fff 60%, #eaf2fd); }
 .msn-me { display: flex; align-items: center; gap: 12px; padding: 12px; background: linear-gradient(#d6e7ff, #f3f8ff); border-bottom: 1px solid #b9cfee; }
 .msn-pic { flex: none; width: 52px; aspect-ratio: 1; border-radius: 6px; object-fit: cover; border: 3px solid #5bd23c; box-shadow: 0 0 0 1px #2f8a1a, 0 2px 5px rgb(0 40 100 / .3); }
@@ -324,11 +318,8 @@ html[data-activity="idle"] .wmp-open { display: none; }
   .hero-copy { order: 2; }
   .chrome { font-size: clamp(2.6rem, 14vw, 5rem); }
   .chrome-stack > * { justify-self: center; }
-  .now-row { grid-template-columns: 1fr; justify-items: center; }
-  .wmp { width: 100%; }
-  .windows { grid-template-columns: 1fr; gap: 1.2rem; } .xp:nth-child(n) { margin-top: 0; }
-  .section-title { justify-content: center; }
-  .msn-row { grid-template-columns: minmax(0, 28rem); }
+  .desktop { grid-template-columns: minmax(0, 1fr); gap: 2rem; }
+  .desktop > *, .desktop .xp { grid-column: 1; margin-top: 0; }
   .msn-toast { display: none; }
 }
 @media (max-width: 30rem) {
@@ -356,10 +347,10 @@ html[data-activity="idle"] .wmp-open { display: none; }
     </div>
   </header>
 
-  <section id="now">
-    <h2 class="section-title reveal"><span class="bead sun"><span class="icon" data-act-icon>graphic_eq</span></span>right now</h2>
-    <div class="now-row">
-      <div class="wmp reveal">
+  <section class="desktop" aria-label="Right now, projects and socials">
+    <article class="xp w-player reveal">
+      <div class="xp-title"><span class="icon">play_circle</span><span class="t">Windows Media Player</span><span class="xp-btn"></span><span class="xp-btn m"></span><span class="xp-btn x"></span></div>
+      <div class="wmp">
         <div class="transport" aria-hidden="true">
           <span class="tbtn icon">skip_previous</span>
           <span class="tbtn big"><span class="icon" data-play>pause</span></span>
@@ -381,70 +372,64 @@ html[data-activity="idle"] .wmp-open { display: none; }
         </div>
         <a class="wmp-open" data-act-link target="_blank" rel="noreferrer" aria-label="Open activity"><span class="icon">arrow_outward</span></a>
       </div>
-      <div class="counter reveal" style="--delay:.15s">
+    </article>
+
+    <article class="xp w-counter reveal" style="--delay:.15s">
+      <div class="xp-title"><span class="icon">visibility</span><span class="t">Hit Counter</span><span class="xp-btn x"></span></div>
+      <div class="xp-body counter">
         <p>you are visitor number</p>
         <div class="odo" data-odo="12481" aria-label="12,481 page views"></div>
         <small>thanks for swimming by ♥</small>
       </div>
-    </div>
-  </section>
+    </article>
 
-  <section id="projects">
-    <h2 class="section-title reveal"><span class="bead"><span class="icon">code</span></span>stuff I worked on</h2>
-    <div class="windows">
-      <article class="xp reveal" style="--delay:.0s">
-        <div class="xp-title"><span class="icon">home</span><span class="t">This site - Microsoft Internet Explorer</span><span class="xp-btn"></span><span class="xp-btn m"></span><span class="xp-btn x"></span></div>
-        <div class="xp-body">
-          <div class="xp-menu"><span>File</span><span>Edit</span><span>View</span><span>Favorites</span><span>Help</span></div>
-          <div class="xp-addr"><span>Address</span><span class="field"><span class="icon">public</span>https://github.com/logixism/logix.wtf</span><span class="go-btn"><i></i>Go</span></div>
-          <a class="xp-page" href="https://github.com/logixism/logix.wtf" target="_blank" rel="noreferrer"><span class="bead"><span class="icon">home</span></span><span><h3>This site</h3><p>Small personal page</p><u>Visit site »</u></span><span class="gh" data-brand="github"></span></a>
-          <div class="xp-status"><span><span class="icon">description</span>Done</span><span><span class="icon">public</span>Internet</span></div>
-        </div>
-      </article>
-      <article class="xp reveal" style="--delay:.12s">
-        <div class="xp-title"><span class="icon">trending_up</span><span class="t">JBValues - Microsoft Internet Explorer</span><span class="xp-btn"></span><span class="xp-btn m"></span><span class="xp-btn x"></span></div>
-        <div class="xp-body">
-          <div class="xp-menu"><span>File</span><span>Edit</span><span>View</span><span>Favorites</span><span>Help</span></div>
-          <div class="xp-addr"><span>Address</span><span class="field"><span class="icon">public</span>https://jbvalues.com/</span><span class="go-btn"><i></i>Go</span></div>
-          <a class="xp-page" href="https://jbvalues.com/" target="_blank" rel="noreferrer"><span class="bead green"><span class="icon">trending_up</span></span><span><h3>JBValues</h3><p>The #1 value list for Roblox Jailbreak</p><u>Visit site »</u></span></a>
-          <div class="xp-status"><span><span class="icon">description</span>Done</span><span><span class="icon">public</span>Internet</span></div>
-        </div>
-      </article>
-      <article class="xp reveal" style="--delay:.24s">
-        <div class="xp-title"><span class="icon">chat</span><span class="t">BloxChat - Microsoft Internet Explorer</span><span class="xp-btn"></span><span class="xp-btn m"></span><span class="xp-btn x"></span></div>
-        <div class="xp-body">
-          <div class="xp-menu"><span>File</span><span>Edit</span><span>View</span><span>Favorites</span><span>Help</span></div>
-          <div class="xp-addr"><span>Address</span><span class="field"><span class="icon">public</span>https://github.com/logixism/bloxchat</span><span class="go-btn"><i></i>Go</span></div>
-          <a class="xp-page" href="https://github.com/logixism/bloxchat" target="_blank" rel="noreferrer"><span class="bead sun"><span class="icon">chat</span></span><span><h3>BloxChat</h3><p>Roblox chat client that bypasses age verification</p><u>Visit site »</u></span></a>
-          <div class="xp-status"><span><span class="icon">description</span>Done</span><span><span class="icon">public</span>Internet</span></div>
-        </div>
-      </article>
-    </div>
-  </section>
+    <article class="xp w-proj p1 reveal">
+      <div class="xp-title"><span class="icon">home</span><span class="t">This site - Microsoft Internet Explorer</span><span class="xp-btn"></span><span class="xp-btn m"></span><span class="xp-btn x"></span></div>
+      <div class="xp-body">
+        <div class="xp-menu"><span>File</span><span>Edit</span><span>View</span><span>Favorites</span><span>Help</span></div>
+        <div class="xp-addr"><span>Address</span><span class="field"><span class="icon">public</span>https://github.com/logixism/logix.wtf</span><span class="go-btn"><i></i>Go</span></div>
+        <a class="xp-page" href="https://github.com/logixism/logix.wtf" target="_blank" rel="noreferrer"><span class="bead"><span class="icon">home</span></span><span><h3>This site</h3><p>Small personal page</p><u>Visit site »</u></span><span class="gh" data-brand="github"></span></a>
+        <div class="xp-status"><span><span class="icon">description</span>Done</span><span><span class="icon">public</span>Internet</span></div>
+      </div>
+    </article>
+    <article class="xp w-proj p2 reveal" style="--delay:.12s">
+      <div class="xp-title"><span class="icon">trending_up</span><span class="t">JBValues - Microsoft Internet Explorer</span><span class="xp-btn"></span><span class="xp-btn m"></span><span class="xp-btn x"></span></div>
+      <div class="xp-body">
+        <div class="xp-menu"><span>File</span><span>Edit</span><span>View</span><span>Favorites</span><span>Help</span></div>
+        <div class="xp-addr"><span>Address</span><span class="field"><span class="icon">public</span>https://jbvalues.com/</span><span class="go-btn"><i></i>Go</span></div>
+        <a class="xp-page" href="https://jbvalues.com/" target="_blank" rel="noreferrer"><span class="bead green"><span class="icon">trending_up</span></span><span><h3>JBValues</h3><p>The #1 value list for Roblox Jailbreak</p><u>Visit site »</u></span></a>
+        <div class="xp-status"><span><span class="icon">description</span>Done</span><span><span class="icon">public</span>Internet</span></div>
+      </div>
+    </article>
+    <article class="xp w-proj p3 reveal" style="--delay:.24s">
+      <div class="xp-title"><span class="icon">chat</span><span class="t">BloxChat - Microsoft Internet Explorer</span><span class="xp-btn"></span><span class="xp-btn m"></span><span class="xp-btn x"></span></div>
+      <div class="xp-body">
+        <div class="xp-menu"><span>File</span><span>Edit</span><span>View</span><span>Favorites</span><span>Help</span></div>
+        <div class="xp-addr"><span>Address</span><span class="field"><span class="icon">public</span>https://github.com/logixism/bloxchat</span><span class="go-btn"><i></i>Go</span></div>
+        <a class="xp-page" href="https://github.com/logixism/bloxchat" target="_blank" rel="noreferrer"><span class="bead sun"><span class="icon">chat</span></span><span><h3>BloxChat</h3><p>Roblox chat client that bypasses age verification</p><u>Visit site »</u></span></a>
+        <div class="xp-status"><span><span class="icon">description</span>Done</span><span><span class="icon">public</span>Internet</span></div>
+      </div>
+    </article>
 
-  <section id="elsewhere">
-    <h2 class="section-title reveal"><span class="bead green"><span class="icon">public</span></span>find me elsewhere</h2>
-    <div class="msn-row">
-      <article class="xp msn reveal">
-        <div class="xp-title"><span class="icon">group</span><span class="t">MSN Messenger</span><span class="xp-btn"></span><span class="xp-btn m"></span><span class="xp-btn x"></span></div>
-        <div class="xp-body">
-          <div class="msn-me">
-            <img class="msn-pic" src="https://api.lanyard.rest/804066391614423061.webp" alt="" />
-            <span><b>logix <small>(Online)</small></b><i>add me ^-^</i></span>
-          </div>
-          <div class="msn-group"><span class="icon">arrow_drop_down</span>Online (3)</div>
-          <div class="msn-list">
-            <a class="buddy" href="https://store.steampowered.com/wishlist/id/logixwtf/" target="_blank" rel="noreferrer"><span class="dot"></span><span class="tile steam"><span data-brand="steam"></span></span><span><b>Steam</b><small>@/id/logixwtf</small></span><span class="go">open »</span></a>
-            <a class="buddy" href="https://www.roblox.com/users/2947401001/profile" target="_blank" rel="noreferrer"><span class="dot"></span><span class="tile roblox"><span data-brand="roblox"></span></span><span><b>Roblox</b><small>@logixism</small></span><span class="go">open »</span></a>
-            <a class="buddy" href="https://discord.com/users/804066391614423061" target="_blank" rel="noreferrer"><span class="dot"></span><span class="tile discord"><span data-brand="discord"></span></span><span><b>Discord</b><small>@logix.lol</small></span><span class="go">open »</span></a>
-          </div>
+    <article class="xp msn w-msn reveal">
+      <div class="xp-title"><span class="icon">group</span><span class="t">MSN Messenger</span><span class="xp-btn"></span><span class="xp-btn m"></span><span class="xp-btn x"></span></div>
+      <div class="xp-body">
+        <div class="msn-me">
+          <img class="msn-pic" src="https://api.lanyard.rest/804066391614423061.webp" alt="" />
+          <span><b>logix <small>(Online)</small></b><i>add me ^-^</i></span>
         </div>
-      </article>
-      <aside class="msn-toast reveal" style="--delay:.5s" aria-hidden="true">
-        <header><span class="icon">group</span>MSN Messenger</header>
-        <div><img src="https://api.lanyard.rest/804066391614423061.webp" alt="" /><span><u>logix</u> has just signed in.</span></div>
-      </aside>
-    </div>
+        <div class="msn-group"><span class="icon">arrow_drop_down</span>Online (3)</div>
+        <div class="msn-list">
+          <a class="buddy" href="https://store.steampowered.com/wishlist/id/logixwtf/" target="_blank" rel="noreferrer"><span class="dot"></span><span class="tile steam"><span data-brand="steam"></span></span><span><b>Steam</b><small>@/id/logixwtf</small></span><span class="go">open »</span></a>
+          <a class="buddy" href="https://www.roblox.com/users/2947401001/profile" target="_blank" rel="noreferrer"><span class="dot"></span><span class="tile roblox"><span data-brand="roblox"></span></span><span><b>Roblox</b><small>@logixism</small></span><span class="go">open »</span></a>
+          <a class="buddy" href="https://discord.com/users/804066391614423061" target="_blank" rel="noreferrer"><span class="dot"></span><span class="tile discord"><span data-brand="discord"></span></span><span><b>Discord</b><small>@logix.lol</small></span><span class="go">open »</span></a>
+        </div>
+      </div>
+    </article>
+    <aside class="msn-toast reveal" style="--delay:.5s" aria-hidden="true">
+      <header><span class="icon">group</span>MSN Messenger</header>
+      <div><img src="https://api.lanyard.rest/804066391614423061.webp" alt="" /><span><u>logix</u> has just signed in.</span></div>
+    </aside>
   </section>
 </main>
 
@@ -493,7 +478,7 @@ const io = new IntersectionObserver((entries) => {
     if (!e.isIntersecting) continue;
     e.target.classList.add("in");
     io.unobserve(e.target);
-    if (e.target.classList.contains("counter")) cols.forEach((b, i) => setTimeout(() => { b.style.translate = `0 ${-Number(digits[i]) * 32}px`; }, i * 90));
+    if (e.target.classList.contains("w-counter")) cols.forEach((b, i) => setTimeout(() => { b.style.translate = `0 ${-Number(digits[i]) * 32}px`; }, i * 90));
   }
 }, { threshold: 0.15 });
 document.querySelectorAll(".reveal").forEach((el) => io.observe(el));
