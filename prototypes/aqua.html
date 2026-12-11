@@ -289,7 +289,27 @@ html[data-activity="idle"] .lcd-link { display: none; }
 }
 .xp-title .icon { font-size: 17px; }
 .xp-title .t { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.xp-btn { flex: none; width: 21px; height: 21px; border-radius: 3px; border: 1px solid #fff; display: grid; place-items: center; background: linear-gradient(#6aa8ff, #1450e0); }
+.xp-btn { flex: none; width: 21px; height: 21px; padding: 0; border-radius: 3px; border: 1px solid #fff; display: grid; place-items: center; background: linear-gradient(#6aa8ff, #1450e0); }
+.xp-btn.x:hover { filter: brightness(1.15); }
+.xp-btn.x:focus-visible { outline: 1px dotted #fff; outline-offset: 1px; }
+/* Closing (script): the window shrinks into a bubble that floats up and pops at the surface; its spot stays
+   empty so nothing reflows. A bubble docked at the bottom of the screen brings it back. */
+.xp.closed { visibility: hidden; }
+.float-bubble, .dock button {
+  border-radius: 50%; display: grid; place-items: center; color: #fff;
+  background: radial-gradient(circle at 32% 28%, #fff 0 7%, rgb(255 255 255 / .12) 30%, rgb(150 235 255 / .3) 70%, rgb(255 255 255 / .85) 100%);
+  box-shadow: inset 0 0 8px rgb(255 255 255 / .6), 0 4px 12px rgb(0 40 120 / .3);
+}
+.float-bubble .icon, .dock .icon { text-shadow: 0 1px 3px rgb(0 40 120 / .7); }
+.float-bubble { position: fixed; left: -32px; top: -32px; z-index: 20; width: 64px; height: 64px; pointer-events: none; will-change: transform; }
+.float-bubble .icon { font-size: 28px; }
+.dock { position: fixed; left: 50%; bottom: 14px; translate: -50% 0; z-index: 20; display: flex; gap: 10px; }
+.dock:empty { display: none; }
+.dock button { width: 44px; height: 44px; border: 0; padding: 0; animation: bob 3s ease-in-out infinite; transition: scale .3s var(--spring); }
+.dock button:nth-child(2n) { animation-delay: -1.5s; }
+.dock button:hover { scale: 1.15; }
+.dock button:focus-visible { outline: 2px dotted #fff; outline-offset: 3px; }
+.dock .icon { font-size: 22px; }
 .xp-btn.x { background: linear-gradient(#f08a6e, #c4360c); }
 .xp-btn::before { content: ""; width: 7px; height: 2px; background: #fff; translate: 0 4px; }
 .xp-btn.m::before { width: 8px; height: 7px; background: none; border: 2px solid #fff; border-top-width: 3px; translate: 0; }
@@ -386,7 +406,7 @@ html[data-activity="idle"] .lcd-link { display: none; }
 
   <section class="desktop" aria-label="Right now, projects and socials">
     <article class="xp w-player reveal">
-      <div class="xp-title"><span class="icon">play_circle</span><span class="t">Windows Media Player</span><span class="xp-btn"></span><span class="xp-btn m"></span><span class="xp-btn x"></span></div>
+      <div class="xp-title"><span class="icon">play_circle</span><span class="t">Windows Media Player</span><span class="xp-btn"></span><span class="xp-btn m"></span><button type="button" class="xp-btn x" aria-label="Close"></button></div>
       <div class="wmp">
         <div class="transport" aria-hidden="true">
           <span class="tbtn icon">skip_previous</span>
@@ -412,7 +432,7 @@ html[data-activity="idle"] .lcd-link { display: none; }
     </article>
 
     <article class="xp w-counter reveal" style="--delay:.15s">
-      <div class="xp-title"><span class="icon">emoji_events</span><span class="t">logix.wtf</span><span class="xp-btn x"></span></div>
+      <div class="xp-title"><span class="icon">emoji_events</span><span class="t">logix.wtf</span><button type="button" class="xp-btn x" aria-label="Close"></button></div>
       <div class="xp-body counter">
         <span class="mb-icon" aria-hidden="true">i</span>
         <p><b>Congratulations!</b>You are visitor number:</p>
@@ -422,7 +442,7 @@ html[data-activity="idle"] .lcd-link { display: none; }
     </article>
 
     <article class="xp w-proj p1 reveal">
-      <div class="xp-title"><span class="icon">home</span><span class="t">This site - Microsoft Internet Explorer</span><span class="xp-btn"></span><span class="xp-btn m"></span><span class="xp-btn x"></span></div>
+      <div class="xp-title"><span class="icon">home</span><span class="t">This site - Microsoft Internet Explorer</span><span class="xp-btn"></span><span class="xp-btn m"></span><button type="button" class="xp-btn x" aria-label="Close"></button></div>
       <div class="xp-body">
         <div class="xp-menu"><span>File</span><span>Edit</span><span>View</span><span>Favorites</span><span>Help</span></div>
         <div class="xp-addr"><span>Address</span><span class="field"><span class="icon">public</span>https://github.com/logixism/logix.wtf</span><span class="go-btn"><i></i>Go</span></div>
@@ -431,7 +451,7 @@ html[data-activity="idle"] .lcd-link { display: none; }
       </div>
     </article>
     <article class="xp w-proj p2 reveal" style="--delay:.12s">
-      <div class="xp-title"><span class="icon">trending_up</span><span class="t">JBValues - Microsoft Internet Explorer</span><span class="xp-btn"></span><span class="xp-btn m"></span><span class="xp-btn x"></span></div>
+      <div class="xp-title"><span class="icon">trending_up</span><span class="t">JBValues - Microsoft Internet Explorer</span><span class="xp-btn"></span><span class="xp-btn m"></span><button type="button" class="xp-btn x" aria-label="Close"></button></div>
       <div class="xp-body">
         <div class="xp-menu"><span>File</span><span>Edit</span><span>View</span><span>Favorites</span><span>Help</span></div>
         <div class="xp-addr"><span>Address</span><span class="field"><span class="icon">public</span>https://jbvalues.com/</span><span class="go-btn"><i></i>Go</span></div>
@@ -440,7 +460,7 @@ html[data-activity="idle"] .lcd-link { display: none; }
       </div>
     </article>
     <article class="xp w-proj p3 reveal" style="--delay:.24s">
-      <div class="xp-title"><span class="icon">chat</span><span class="t">BloxChat - Microsoft Internet Explorer</span><span class="xp-btn"></span><span class="xp-btn m"></span><span class="xp-btn x"></span></div>
+      <div class="xp-title"><span class="icon">chat</span><span class="t">BloxChat - Microsoft Internet Explorer</span><span class="xp-btn"></span><span class="xp-btn m"></span><button type="button" class="xp-btn x" aria-label="Close"></button></div>
       <div class="xp-body">
         <div class="xp-menu"><span>File</span><span>Edit</span><span>View</span><span>Favorites</span><span>Help</span></div>
         <div class="xp-addr"><span>Address</span><span class="field"><span class="icon">public</span>https://github.com/logixism/bloxchat</span><span class="go-btn"><i></i>Go</span></div>
@@ -450,7 +470,7 @@ html[data-activity="idle"] .lcd-link { display: none; }
     </article>
 
     <article class="xp msn w-msn reveal">
-      <div class="xp-title"><span class="icon">group</span><span class="t">MSN Messenger</span><span class="xp-btn"></span><span class="xp-btn m"></span><span class="xp-btn x"></span></div>
+      <div class="xp-title"><span class="icon">group</span><span class="t">MSN Messenger</span><span class="xp-btn"></span><span class="xp-btn m"></span><button type="button" class="xp-btn x" aria-label="Close"></button></div>
       <div class="xp-body">
         <div class="msn-me">
           <img class="msn-pic" src="https://api.lanyard.rest/804066391614423061.webp" alt="" />
@@ -552,7 +572,7 @@ for (const win of document.querySelectorAll(".xp")) {
   const bar = win.querySelector(".xp-title");
   let start = null;
   bar.addEventListener("pointerdown", (e) => {
-    if (e.pointerType !== "mouse") return;
+    if (e.pointerType !== "mouse" || e.target.closest(".xp-btn")) return;
     const s = getComputedStyle(win);
     start = { x: e.clientX, y: e.clientY, dx: parseFloat(s.getPropertyValue("--dx")) || 0, dy: parseFloat(s.getPropertyValue("--dy")) || 0 };
     win.style.zIndex = ++z; win.classList.add("dragging"); bar.setPointerCapture(e.pointerId);
@@ -1221,6 +1241,72 @@ if (glass && !reduced) {
     setTimeout(leap, rand(2500, 6500));
   };
   setTimeout(leap, 1800);
+}
+
+// Closing windows: the red X shrinks a window into a bubble (carrying its icon) that floats up and pops at
+// the surface, or in the air if the window sat above the water. A matching bubble docks at the bottom of
+// the screen; clicking it brings the window back where it was.
+{
+  const dock = document.createElement("nav");
+  dock.className = "dock";
+  dock.setAttribute("aria-label", "Closed windows");
+  document.body.append(dock);
+  const SPRING = "cubic-bezier(.2, 1.5, .35, 1)";
+
+  // rises in world coordinates (so it scrolls with the water), wobbling, and pops at the surface
+  const floatUp = (icon, x, y) => {
+    const el = document.createElement("i");
+    el.className = "float-bubble";
+    el.setAttribute("aria-hidden", "true");
+    el.innerHTML = `<span class="icon">${icon}</span>`;
+    el.style.transform = `translate(${x}px, ${y}px)`;
+    document.body.append(el);
+    el.animate([{ scale: 0 }, { scale: 1 }], { duration: 350, easing: SPRING });
+    const t0 = performance.now(), inAir = y < waterline();
+    let wy = y + camera(), vy = -40, last = t0;
+    const step = (now) => {
+      const dt = Math.min(0.05, (now - last) / 1000);
+      last = now;
+      vy = Math.max(-170, vy - 220 * dt);
+      wy += vy * dt;
+      const sx = x + Math.sin((now - t0) / 260) * 6, sy = wy - camera();
+      el.style.transform = `translate(${sx.toFixed(1)}px, ${sy.toFixed(1)}px)`;
+      const surfaced = !inAir && wy <= innerHeight * 0.86;
+      if (surfaced || (inAir && now - t0 > 1600)) {
+        if (surfaced && glass) splash(sx, sy, 0.5);
+        el.animate([{ scale: 1, opacity: 1 }, { scale: 1.4, opacity: 0 }], { duration: 160 }).finished.then(() => el.remove());
+        return;
+      }
+      requestAnimationFrame(step);
+    };
+    requestAnimationFrame(step);
+  };
+
+  // keyboard: the click came from Enter/Space (detail 0), so focus follows the window to the dock and back
+  const close = (win, keyboard) => {
+    const title = win.querySelector(".xp-title .t").textContent, icon = win.querySelector(".xp-title .icon").textContent;
+    const r = win.getBoundingClientRect();
+    // script animations outrank the reveal animation, which otherwise holds opacity at 1
+    const shrink = win.animate([{ scale: 1, opacity: 1 }, { scale: 0.1, opacity: 0 }], { duration: reduced ? 0 : 320, easing: "cubic-bezier(.5, 0, .75, 0)", fill: "forwards" });
+    shrink.finished.then(() => { win.classList.add("closed"); shrink.cancel(); });
+    if (!reduced) floatUp(icon, r.left + r.width / 2, r.top + r.height / 2);
+
+    const btn = document.createElement("button");
+    btn.type = "button";
+    btn.title = title;
+    btn.setAttribute("aria-label", `Reopen ${title}`);
+    btn.innerHTML = `<span class="icon">${icon}</span>`;
+    dock.append(btn);
+    if (!reduced) btn.animate([{ scale: 0 }, { scale: 1 }], { duration: 400, easing: SPRING });
+    if (keyboard) btn.focus();
+    btn.addEventListener("click", (e) => {
+      btn.remove();
+      win.classList.remove("closed");
+      win.animate([{ scale: 0.1, opacity: 0 }, { scale: 1, opacity: 1 }], { duration: reduced ? 0 : 420, easing: SPRING });
+      if (e.detail === 0) win.querySelector(".xp-btn.x").focus();
+    });
+  };
+  for (const x of document.querySelectorAll(".xp-btn.x")) x.addEventListener("click", (e) => close(x.closest(".xp"), e.detail === 0));
 }
 </script>
 </body>
