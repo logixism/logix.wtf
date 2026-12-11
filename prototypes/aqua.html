@@ -292,8 +292,8 @@ html[data-activity="idle"] .lcd-link { display: none; }
 .xp-btn { flex: none; width: 21px; height: 21px; padding: 0; border-radius: 3px; border: 1px solid #fff; display: grid; place-items: center; background: linear-gradient(#6aa8ff, #1450e0); }
 .xp-btn.x:hover { filter: brightness(1.15); }
 .xp-btn.x:focus-visible { outline: 1px dotted #fff; outline-offset: 1px; }
-/* Closing (script): the window shrinks into a bubble that floats up and pops at the surface; its spot stays
-   empty so nothing reflows. A bubble docked at the bottom of the screen brings it back. */
+/* Closing (script): the window shrinks into a bubble that sinks to the dock at the bottom of the screen and
+   becomes the button that brings it back; the window's spot stays empty so nothing reflows. */
 .xp.closed { visibility: hidden; }
 .float-bubble, .dock button {
   border-radius: 50%; display: grid; place-items: center; color: #fff;
@@ -309,6 +309,8 @@ html[data-activity="idle"] .lcd-link { display: none; }
 .dock button:nth-child(2n) { animation-delay: -1.5s; }
 .dock button:hover { scale: 1.15; }
 .dock button:focus-visible { outline: 2px dotted #fff; outline-offset: 3px; }
+/* holds the slot while the sinking bubble is on its way */
+.dock button.arriving { opacity: 0; pointer-events: none; }
 .dock .icon { font-size: 22px; }
 .xp-btn.x { background: linear-gradient(#f08a6e, #c4360c); }
 .xp-btn::before { content: ""; width: 7px; height: 2px; background: #fff; translate: 0 4px; }
@@ -1243,9 +1245,8 @@ if (glass && !reduced) {
   setTimeout(leap, 1800);
 }
 
-// Closing windows: the red X shrinks a window into a bubble (carrying its icon) that floats up and pops at
-// the surface, or in the air if the window sat above the water. A matching bubble docks at the bottom of
-// the screen; clicking it brings the window back where it was.
+// Closing windows: the red X shrinks a window into a bubble (carrying its icon) that sinks to the dock at the
+// bottom of the screen and becomes the button there; clicking it brings the window back where it was.
 {
   const dock = document.createElement("nav");
   dock.className = "dock";
@@ -1253,43 +1254,46 @@ if (glass && !reduced) {
   document.body.append(dock);
   const SPRING = "cubic-bezier(.2, 1.5, .35, 1)";
 
-  // rises in world coordinates (so it scrolls with the water), wobbling, and pops at the surface
-  const floatUp = (icon, x, y) => {
+  // Sinks from (x, y) into `slot` (an invisible dock button holding its place), speeding up as it goes,
+  // wobbling less as it settles and shrinking to dock size, then hands over to the button. The slot is
+  // re-read every frame, so the bubble still lands right if the dock changes on the way.
+  const sinkTo = (slot, icon, x, y, done) => {
     const el = document.createElement("i");
     el.className = "float-bubble";
     el.setAttribute("aria-hidden", "true");
     el.innerHTML = `<span class="icon">${icon}</span>`;
     el.style.transform = `translate(${x}px, ${y}px)`;
     document.body.append(el);
-    el.animate([{ scale: 0 }, { scale: 1 }], { duration: 350, easing: SPRING });
-    const t0 = performance.now(), inAir = y < waterline();
-    let wy = y + camera(), vy = -40, last = t0;
+    el.animate([{ scale: 0 }, { scale: 1 }], { duration: 300, easing: SPRING });
+    const first = slot.getBoundingClientRect(), T = 900 + Math.min(900, Math.hypot(first.x - x, first.y - y));
+    const t0 = performance.now();
+    let wasAir = y < waterline();
     const step = (now) => {
-      const dt = Math.min(0.05, (now - last) / 1000);
-      last = now;
-      vy = Math.max(-170, vy - 220 * dt);
-      wy += vy * dt;
-      const sx = x + Math.sin((now - t0) / 260) * 6, sy = wy - camera();
-      el.style.transform = `translate(${sx.toFixed(1)}px, ${sy.toFixed(1)}px)`;
-      const surfaced = !inAir && wy <= innerHeight * 0.86;
-      if (surfaced || (inAir && now - t0 > 1600)) {
-        if (surfaced && glass) splash(sx, sy, 0.5);
-        el.animate([{ scale: 1, opacity: 1 }, { scale: 1.4, opacity: 0 }], { duration: 160 }).finished.then(() => el.remove());
-        return;
+      const s = Math.min(1, (now - t0) / T), r = slot.getBoundingClientRect();
+      const tx = r.left + r.width / 2, ty = r.top + r.height / 2;
+      const ease = s * s * (3 - 2 * s); // drift over gently
+      const sx = x + (tx - x) * ease + Math.sin((now - t0) / 240) * 8 * (1 - s), sy = y + (ty - y) * s * s; // sink faster and faster
+      el.style.transform = `translate(${sx.toFixed(1)}px, ${sy.toFixed(1)}px) scale(${(1 - s * (1 - r.width / 64)).toFixed(3)})`;
+      if (wasAir && sy > waterline()) {
+        wasAir = false;
+        if (glass) splash(sx, waterline(), 0.5);
       }
-      requestAnimationFrame(step);
+      if (s < 1) return requestAnimationFrame(step);
+      el.remove();
+      done();
     };
     requestAnimationFrame(step);
   };
 
   // keyboard: the click came from Enter/Space (detail 0), so focus follows the window to the dock and back
   const close = (win, keyboard) => {
+    if (win.dataset.closed) return; // a second click during the shrink
+    win.dataset.closed = "1";
     const title = win.querySelector(".xp-title .t").textContent, icon = win.querySelector(".xp-title .icon").textContent;
     const r = win.getBoundingClientRect();
     // script animations outrank the reveal animation, which otherwise holds opacity at 1
     const shrink = win.animate([{ scale: 1, opacity: 1 }, { scale: 0.1, opacity: 0 }], { duration: reduced ? 0 : 320, easing: "cubic-bezier(.5, 0, .75, 0)", fill: "forwards" });
     shrink.finished.then(() => { win.classList.add("closed"); shrink.cancel(); });
-    if (!reduced) floatUp(icon, r.left + r.width / 2, r.top + r.height / 2);
 
     const btn = document.createElement("button");
     btn.type = "button";
@@ -1297,10 +1301,19 @@ if (glass && !reduced) {
     btn.setAttribute("aria-label", `Reopen ${title}`);
     btn.innerHTML = `<span class="icon">${icon}</span>`;
     dock.append(btn);
-    if (!reduced) btn.animate([{ scale: 0 }, { scale: 1 }], { duration: 400, easing: SPRING });
-    if (keyboard) btn.focus();
+    const arrived = () => {
+      btn.classList.remove("arriving");
+      if (!reduced) btn.animate([{ scale: 0.8 }, { scale: 1 }], { duration: 300, easing: SPRING });
+      if (keyboard) btn.focus();
+    };
+    if (reduced) arrived();
+    else {
+      btn.classList.add("arriving");
+      sinkTo(btn, icon, r.left + r.width / 2, r.top + r.height / 2, arrived);
+    }
     btn.addEventListener("click", (e) => {
       btn.remove();
+      delete win.dataset.closed;
       win.classList.remove("closed");
       win.animate([{ scale: 0.1, opacity: 0 }, { scale: 1, opacity: 1 }], { duration: reduced ? 0 : 420, easing: SPRING });
       if (e.detail === 0) win.querySelector(".xp-btn.x").focus();
