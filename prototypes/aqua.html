@@ -192,14 +192,12 @@ body::after {
   box-shadow: inset 0 0 0 1px rgb(10 70 170 / .45), inset 0 1px 0 rgb(255 255 255 / .9);
 }
 @keyframes seek-shine { from { background-position: -100% 0, 0 0; } to { background-position: 200% 0, 0 0; } }
-.wmp-open {
-  flex: none; width: 34px; aspect-ratio: 1; border-radius: 50%; display: grid; place-items: center; color: #fff; text-decoration: none;
-  background: radial-gradient(circle at 50% 30%, #6fc4ff, #0a46b8); box-shadow: inset 0 1px 1px #fff, 0 0 0 1px rgb(10 50 130 / .5), 0 2px 4px rgb(0 40 120 / .35);
-  transition: scale .3s var(--spring);
-}
-.wmp-open:hover { scale: 1.12; }
-html[data-activity="idle"] .wmp-open { display: none; }
-.wmp-open .icon { font-size: 18px; }
+/* the whole LCD links to the activity (Spotify track, game page, ...) */
+.lcd-link { position: absolute; inset: 0; z-index: 1; border-radius: inherit; outline: none; }
+.lcd-link:focus-visible { box-shadow: inset 0 0 0 2px #2a86e8; }
+html[data-activity="idle"] .lcd-link { display: none; }
+.lcd:has(.lcd-link:hover) { background: linear-gradient(180deg, #fff, #e6f4fe 55%, #d3e9fa); }
+.lcd:has(.lcd-link:hover, .lcd-link:focus-visible) .lcd-track { color: #0645ad; text-decoration: underline; }
 
 .xp .wmp { border-radius: 0 0 2px 2px; box-shadow: none; }
 
@@ -358,8 +356,8 @@ html[data-activity="idle"] .wmp-open { display: none; }
             <div class="lcd-track">taking a breather</div>
             <div class="lcd-artist">not doing anything right now :p</div>
           </div>
+          <a class="lcd-link" data-act-link target="_blank" rel="noreferrer" aria-label="Open what I'm doing right now"></a>
         </div>
-        <a class="wmp-open" data-act-link target="_blank" rel="noreferrer" aria-label="Open activity"><span class="icon">arrow_outward</span></a>
       </div>
     </article>
 
