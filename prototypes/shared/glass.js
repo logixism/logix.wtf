@@ -1,5 +1,5 @@
 // Liquid-glass renderer: pass 1 draws a procedural scene into a mipmapped
-// half-res texture; pass 2 composites it to screen and renders every
+// low-res texture; pass 2 composites it to screen and renders every
 // [data-glass] element as a refracting, dispersive, frosted glass slab whose
 // SDFs merge like liquid when they get close.
 
@@ -107,12 +107,29 @@ vec2 rippleGrad(vec2 p){
 const SCENE_FS = (scene) => /* glsl */ `#version 300 es
 precision highp float;
 uniform vec2 u_sceneRes;
+uniform vec2 u_cell;    // css px covered by one scene pixel
+uniform float u_levels; // ordered-dither levels per channel; 0 = off
+uniform sampler2D u_sprites; // script-drawn sprite layer, one texel per scene pixel
+uniform float u_spritesOn;
 out vec4 o;
 ${HELPERS}
 ${scene}
+// Recursive Bayer matrix: threshold in [0, 1) that tiles every 8 px.
+float bayer2(vec2 a){ a = floor(a); return fract(a.x*.5 + a.y*a.y*.75); }
+float bayer4(vec2 a){ return bayer2(a*.5)*.25 + bayer2(a); }
+float bayer8(vec2 a){ return bayer4(a*.5)*.25 + bayer2(a); }
 void main(){
-  vec2 p = vec2(gl_FragCoord.x, u_sceneRes.y-gl_FragCoord.y)/u_sceneRes*u_res;
-  o = vec4(max(scene(p), 0.), 1.);
+  vec2 p = vec2(gl_FragCoord.x, u_sceneRes.y-gl_FragCoord.y)*u_cell;
+  vec3 c = max(scene(p), 0.);
+  if(u_spritesOn > .5){
+    vec4 s = texelFetch(u_sprites, ivec2(gl_FragCoord.x, u_sceneRes.y - gl_FragCoord.y), 0);
+    c = mix(c, s.rgb, s.a);
+  }
+  if(u_levels > 0.){
+    float n = u_levels - 1.;
+    c = floor(min(c, 1.)*n + bayer8(gl_FragCoord.xy)) / n;
+  }
+  o = vec4(c, 1.);
 }
 `;
 
@@ -121,6 +138,8 @@ precision highp float;
 #define MAXP ${MAXP}
 uniform sampler2D u_scene;
 uniform vec2 u_res;
+uniform vec2 u_span;   // css size the scene texture covers (>= u_res when cells overhang)
+uniform float u_crisp; // 1 = draw scene pixels nearest-neighbour
 uniform vec2 u_px;
 uniform float u_dpr;
 uniform float u_time;
@@ -141,7 +160,13 @@ float hash21(vec2 p){ vec3 p3=fract(vec3(p.xyx)*.1031); p3+=dot(p3,p3.yzx+33.33)
 float sdRR(vec2 p, vec2 b, float r){ vec2 q=abs(p)-b+r; return length(max(q,0.))+min(max(q.x,q.y),0.)-r; }
 float smin(float a, float b, float k){ float h=max(k-abs(a-b),0.)/k; return min(a,b)-h*h*k*.25; }
 
-vec3 S(vec2 p, float lod){ return textureLod(u_scene, vec2(p.x/u_res.x, 1.-p.y/u_res.y), lod).rgb; }
+vec3 S(vec2 p, float lod){ return textureLod(u_scene, vec2(p.x/u_span.x, 1.-p.y/u_span.y), lod).rgb; }
+vec3 base(vec2 p){
+  if(u_crisp < .5) return S(p, 0.);
+  ivec2 sz = textureSize(u_scene, 0);
+  ivec2 t = ivec2(floor(vec2(p.x/u_span.x, 1.-p.y/u_span.y)*vec2(sz)));
+  return texelFetch(u_scene, clamp(t, ivec2(0), sz-1), 0).rgb;
+}
 vec3 frost(vec2 p, float lod){
   float s = exp2(lod)*.9;
   return (S(p+vec2(s,s*.4),lod)+S(p+vec2(-s*.4,s),lod)+S(p+vec2(-s,-s*.4),lod)+S(p+vec2(s*.4,-s),lod))*.25;
@@ -253,7 +278,7 @@ vec3 layer(vec3 under, vec2 p, float L){
 
 void main(){
   vec2 p = vec2(gl_FragCoord.x, u_px.y-gl_FragCoord.y)/u_dpr;
-  vec3 col = S(p, 0.);
+  vec3 col = base(p);
   col = layer(col, p, 0.);
   col = layer(col, p, 1.);
   col += (hash21(gl_FragCoord.xy + fract(u_time)*91.) - .5)/200.;
@@ -345,7 +370,14 @@ function program(gl, fs) {
 // `uniforms` maps extra float uniform names (declared by `scene`) to per-frame getters.
 // `ripples` enables a pointer-driven wave simulation the scene reads via rippleGrad(p):
 // { camera?: () => px the scene has scrolled (ripples follow it), active?: (x, y) => bool }.
-export function createAquaGlass({ canvas, scene, look = {}, kinds = {}, sceneScale = 0.5, uniforms = {}, ripples = null }) {
+// `dither` turns the low-res scene into deliberate pixel art: { size: css px per scene pixel (snapped to whole
+// device px), levels: colours per channel }. Scene pixels are drawn crisp and ordered-dithered; glass still
+// frosts the scene smoothly. It replaces sceneScale.
+// `sprites(ctx)` draws over the scene every frame, before dithering, into a 2D canvas at scene resolution
+// whose transform maps css px (so sprites pixelate and dither with the scene).
+// Returns { ripple(x, y, strength?) } to kick the ripple field from script (a no-op without ripples);
+// returns undefined without WebGL2.
+export function createAquaGlass({ canvas, scene, look = {}, kinds = {}, sceneScale = 0.5, uniforms = {}, ripples = null, dither = null, sprites = null }) {
   const gl = canvas.getContext("webgl2", { antialias: false, alpha: false, powerPreference: "high-performance" });
   if (!gl) {
     document.documentElement.classList.add("no-webgl");
@@ -374,7 +406,19 @@ export function createAquaGlass({ canvas, scene, look = {}, kinds = {}, sceneSca
 
   const tex = gl.createTexture();
   const fbo = gl.createFramebuffer();
-  let sw = 0, sh = 0, W = 0, H = 0, cssW = 0, cssH = 0, dpr = 1;
+
+  const spriteCanvas = sprites && document.createElement("canvas");
+  // CPU-backed: the canvas is tiny and uploaded every frame; a GPU canvas would need a readback per upload.
+  const spriteCtx = spriteCanvas?.getContext("2d", { willReadFrequently: true });
+  const spriteTex = sprites && gl.createTexture();
+  if (sprites) {
+    gl.bindTexture(gl.TEXTURE_2D, spriteTex);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.NEAREST);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.NEAREST);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+  }
+  let sw = 0, sh = 0, W = 0, H = 0, cssW = 0, cssH = 0, dpr = 1, cellX = 1, cellY = 1;
 
   function resize() {
     dpr = Math.min(window.devicePixelRatio || 1, 2);
@@ -384,8 +428,21 @@ export function createAquaGlass({ canvas, scene, look = {}, kinds = {}, sceneSca
     if (w === W && h === H) return;
     W = canvas.width = w;
     H = canvas.height = h;
-    sw = Math.max(2, Math.round(cssW * sceneScale));
-    sh = Math.max(2, Math.round(cssH * sceneScale));
+    if (dither) {
+      cellX = cellY = Math.max(1, Math.round((dither.size ?? 3) * dpr)) / dpr;
+      sw = Math.max(2, Math.ceil(cssW / cellX));
+      sh = Math.max(2, Math.ceil(cssH / cellY));
+    } else {
+      sw = Math.max(2, Math.round(cssW * sceneScale));
+      sh = Math.max(2, Math.round(cssH * sceneScale));
+      cellX = cssW / sw;
+      cellY = cssH / sh;
+    }
+    if (sprites) {
+      spriteCanvas.width = sw;
+      spriteCanvas.height = sh;
+      spriteCtx.imageSmoothingQuality = "high";
+    }
     gl.bindTexture(gl.TEXTURE_2D, tex);
     gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, sw, sh, 0, gl.RGBA, gl.UNSIGNED_BYTE, null);
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR);
@@ -435,7 +492,7 @@ export function createAquaGlass({ canvas, scene, look = {}, kinds = {}, sceneSca
   window.addEventListener("pointerdown", (e) => {
     const i = burstIdx++ % 8;
     burstData.set([e.clientX, e.clientY, time, 1], i * 4);
-    if (rip && (!rip.active || rip.active(e.clientX, e.clientY))) kick = [e.clientX, e.clientY];
+    if (rip && (!rip.active || rip.active(e.clientX, e.clientY))) kick = [e.clientX, e.clientY, 1.4];
   });
 
   const reduced = matchMedia("(prefers-reduced-motion: reduce)");
@@ -485,7 +542,7 @@ export function createAquaGlass({ canvas, scene, look = {}, kinds = {}, sceneSca
       } else dropFrom = null;
       if (kick) {
         seg = [kick[0], kick[1], kick[0], kick[1]];
-        strength = 1.4;
+        strength = kick[2];
         radius = 22;
         kick = null;
       }
@@ -507,12 +564,27 @@ export function createAquaGlass({ canvas, scene, look = {}, kinds = {}, sceneSca
       gl.activeTexture(gl.TEXTURE0);
     }
 
+    if (sprites) {
+      spriteCtx.setTransform(1, 0, 0, 1, 0, 0);
+      spriteCtx.clearRect(0, 0, sw, sh);
+      spriteCtx.setTransform(1 / cellX, 0, 0, 1 / cellY, 0, 0);
+      sprites(spriteCtx);
+      gl.activeTexture(gl.TEXTURE2);
+      gl.bindTexture(gl.TEXTURE_2D, spriteTex);
+      gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, spriteCanvas);
+      gl.activeTexture(gl.TEXTURE0);
+    }
+
     // Scene pass
     gl.bindFramebuffer(gl.FRAMEBUFFER, fbo);
     gl.viewport(0, 0, sw, sh);
     gl.useProgram(sceneProg.p);
     const sl = sceneProg.loc;
     gl.uniform2f(sl.u_sceneRes, sw, sh);
+    gl.uniform2f(sl.u_cell, cellX, cellY);
+    gl.uniform1f(sl.u_levels, dither ? (dither.levels ?? 6) : 0);
+    gl.uniform1i(sl.u_sprites, 2);
+    gl.uniform1f(sl.u_spritesOn, sprites ? 1 : 0);
     gl.uniform2f(sl.u_res, cssW, cssH);
     gl.uniform1f(sl.u_time, time);
     gl.uniform2f(sl.u_mouse, mx, my);
@@ -532,6 +604,8 @@ export function createAquaGlass({ canvas, scene, look = {}, kinds = {}, sceneSca
     const cl = compProg.loc;
     gl.uniform1i(cl.u_scene, 0);
     gl.uniform2f(cl.u_res, cssW, cssH);
+    gl.uniform2f(cl.u_span, sw * cellX, sh * cellY);
+    gl.uniform1f(cl.u_crisp, dither ? 1 : 0);
     gl.uniform2f(cl.u_px, W, H);
     gl.uniform1f(cl.u_dpr, W / cssW);
     gl.uniform1f(cl.u_time, time);
@@ -552,4 +626,10 @@ export function createAquaGlass({ canvas, scene, look = {}, kinds = {}, sceneSca
     requestAnimationFrame(frame);
   }
   requestAnimationFrame(frame);
+
+  return {
+    ripple(x, y, strength = 1.4) {
+      if (rip) kick = [x, y, strength];
+    },
+  };
 }

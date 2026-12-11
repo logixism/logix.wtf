@@ -245,6 +245,10 @@ html[data-activity="idle"] .lcd-link { display: none; }
   rotate: var(--rot, 0deg); translate: var(--dx, 0) calc(var(--dy, 0px) + var(--lift, 0px));
   transition: box-shadow .3s, rotate .5s var(--spring);
 }
+/* #dither (built in script) quantises each window like the background without pixelating its text. It sits
+   on the window's parts rather than the window so the filter region stays tight (the drop shadow would
+   otherwise multiply the filtered area; Safari runs SVG filters on the CPU). */
+.xp > * { filter: url(#dither); }
 .xp:hover { --rot: 0deg; box-shadow: 0 26px 60px rgb(0 30 90 / .55), inset 0 0 0 1px #0831d9; }
 .xp.dragging { transition: none; box-shadow: 0 34px 70px rgb(0 30 90 / .6), inset 0 0 0 1px #0831d9; }
 .xp-title {
@@ -312,13 +316,6 @@ html[data-activity="idle"] .lcd-link { display: none; }
 .buddy:hover small, .buddy:focus-visible small { color: #d6e4ff; }
 .buddy:hover .go, .buddy:focus-visible .go { opacity: 1; }
 
-/* fish sprites swim in a fixed layer between the shader background and the page */
-.aquarium { position: fixed; inset: 0; z-index: 0; overflow: hidden; pointer-events: none; }
-.fish { position: absolute; left: 0; top: 0; will-change: transform; }
-.fish img { display: block; width: 100%; height: auto; transform-origin: 60% 50%; animation: wiggle var(--wig, .9s) ease-in-out infinite alternate; }
-.fish.far { opacity: .7; filter: saturate(.8); }
-@keyframes wiggle { from { rotate: -4deg; } to { rotate: 4deg; } }
-
 /* cursor sparkles */
 .spark { position: fixed; z-index: 25; pointer-events: none; font-size: 14px; color: #fff; text-shadow: 0 0 6px #8ff6ff, 0 0 2px #fff; }
 
@@ -340,7 +337,6 @@ html[data-activity="idle"] .lcd-link { display: none; }
 </head>
 <body>
 <canvas id="gl"></canvas>
-<div class="aquarium" aria-hidden="true"></div>
 <main class="desk">
   <header class="hero">
     <div class="hero-copy">
@@ -537,46 +533,36 @@ for (const win of document.querySelectorAll(".xp")) {
   bar.addEventListener("pointerup", end); bar.addEventListener("pointercancel", end);
 }
 
-// Kenney fish sprites (CC0, see assets/fish/CREDITS.md), placed in the same world coordinates
-// as the shader water so they stay below the waterline while scrolling; all sprites face right
+// Ordered dither for the XP windows: the background's 8×8 Bayer quantiser as an SVG filter, with the same
+// 3 css px threshold cells. Colours are quantised per device pixel without pixelating, so text stays readable.
 {
-  const layer = document.querySelector(".aquarium");
-  const SCHOOL = [
-    { src: "orange", w: 44, speed: 48, depth: .1, phase: .1 },
-    { src: "orange", w: 38, speed: 48, depth: .14, phase: .135 },
-    { src: "orange", w: 34, speed: 48, depth: .07, phase: .16 },
-    { src: "yellow", w: 50, speed: -34, depth: .3, phase: .55 },
-    { src: "red", w: 46, speed: 26, depth: .45, phase: .3 },
-    { src: "pink", w: 32, speed: -44, depth: .58, phase: .8 },
-    { src: "pink", w: 28, speed: -44, depth: .62, phase: .83, far: true },
-    { src: "green", w: 44, speed: 30, depth: .7, phase: .05 },
-    { src: "brown", w: 40, speed: -14, depth: .82, phase: .65 },
-    { src: "grey", w: 48, speed: 36, depth: .38, phase: .9, far: true },
-  ].map((f, i) => {
-    const el = document.createElement("div");
-    el.className = `fish${f.far ? " far" : ""}`;
-    el.style.width = `${f.w}px`;
-    el.style.setProperty("--wig", `${0.5 + (i % 4) * 0.12}s`);
-    el.innerHTML = `<img src="assets/fish/${f.src}.png" alt="" draggable="false">`;
-    layer.append(el);
-    return { ...f, el };
-  });
-  const speedScale = reduced ? 0.2 : 1;
-  const swim = (now) => {
-    const t = now / 1000 * speedScale;
-    const V = innerHeight, W = innerWidth;
-    const cam = (scrollY / Math.max(1, document.documentElement.scrollHeight - V)) * V * 0.95;
-    const top = V * 0.86 + 70, bottom = V * 1.78;
-    for (const f of SCHOOL) {
-      const span = W + f.w * 2;
-      const x = ((((t * f.speed + f.phase * span) % span) + span) % span) - f.w;
-      const y = top + f.depth * (bottom - top) - cam + Math.sin(t * 0.8 + f.phase * 9) * 12;
-      const flip = Math.sign(f.speed);
-      f.el.style.transform = `translate3d(${x.toFixed(1)}px, ${y.toFixed(1)}px, 0) scaleX(${flip})`;
-    }
-    requestAnimationFrame(swim);
-  };
-  requestAnimationFrame(swim);
+  const LEVELS = 8, CELL = 3, n = LEVELS - 1;
+  // same matrix as bayer8() in glass.js
+  const b2 = (x, y) => (y & 1 ? (x & 1 ? 0.25 : 0.75) : (x & 1 ? 0.5 : 0));
+  let rects = "";
+  for (let y = 0; y < 8; y++) for (let x = 0; x < 8; x++) {
+    const g = Math.round((b2(x, y) + b2(x >> 1, y >> 1) / 4 + b2(x >> 2, y >> 2) / 16) * 255);
+    rects += `<rect x="${x}" y="${y}" width="1" height="1" fill="rgb(${g} ${g} ${g})"/>`;
+  }
+  const tile = `data:image/svg+xml,${encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" width="8" height="8" shape-rendering="crispEdges">${rects}</svg>`)}`;
+  const steps = Array.from({ length: LEVELS }, (_, k) => (k / n).toFixed(4)).join(" ");
+  // floor(c*n + t)/n: bias by the threshold, then a discrete table with LEVELS bins over (c*n + t)/LEVELS.
+  // The colour is quantised fully opaque and the source alpha (rounded corners) is restored at the end.
+  document.body.insertAdjacentHTML("beforeend", `
+    <svg width="0" height="0" style="position:absolute" aria-hidden="true">
+      <filter id="dither" x="0" y="0" width="100%" height="100%" color-interpolation-filters="sRGB">
+        <feImage href="${tile}" x="0" y="0" width="${8 * CELL}" height="${8 * CELL}" preserveAspectRatio="none" result="cell"/>
+        <feTile in="cell" result="bayer"/>
+        <feColorMatrix in="SourceGraphic" values="1 0 0 0 0  0 1 0 0 0  0 0 1 0 0  0 0 0 0 1" result="opaque"/>
+        <feComposite in="opaque" in2="bayer" operator="arithmetic" k2="${n / LEVELS}" k3="${1 / LEVELS}" result="biased"/>
+        <feComponentTransfer in="biased" result="quantised">
+          <feFuncR type="discrete" tableValues="${steps}"/>
+          <feFuncG type="discrete" tableValues="${steps}"/>
+          <feFuncB type="discrete" tableValues="${steps}"/>
+        </feComponentTransfer>
+        <feComposite in="quantised" in2="SourceGraphic" operator="in"/>
+      </filter>
+    </svg>`);
 }
 
 // cursor sparkle trail
@@ -682,16 +668,128 @@ vec3 scene(vec2 p){
 `;
 
 const progress = () => scrollY / Math.max(1, document.documentElement.scrollHeight - innerHeight);
-createAquaGlass({
+const camera = () => progress() * innerHeight * 0.95;
+const waterline = () => innerHeight * 0.86 - camera();
+const rand = (a, b) => a + Math.random() * (b - a);
+
+// ---------- fish ----------
+// Kenney fish sprites (CC0, see assets/fish/CREDITS.md), drawn into the scene's sprite layer so they are
+// pixelated and dithered together with the water. All sprites face right.
+const FISH = Object.fromEntries(["orange", "yellow", "red", "pink", "green", "brown", "grey"].map((name) => {
+  const img = new Image();
+  img.src = `assets/fish/${name}.png`;
+  return [name, img];
+}));
+// The school lives in the shader's world coordinates, so it stays below the waterline while scrolling.
+const SCHOOL = [
+  { src: "orange", w: 44, speed: 48, depth: .1, phase: .1 },
+  { src: "orange", w: 38, speed: 48, depth: .14, phase: .135 },
+  { src: "orange", w: 34, speed: 48, depth: .07, phase: .16 },
+  { src: "yellow", w: 50, speed: -34, depth: .3, phase: .55 },
+  { src: "red", w: 46, speed: 26, depth: .45, phase: .3 },
+  { src: "pink", w: 32, speed: -44, depth: .58, phase: .8 },
+  { src: "pink", w: 28, speed: -44, depth: .62, phase: .83, alpha: .7 },
+  { src: "green", w: 44, speed: 30, depth: .7, phase: .05 },
+  { src: "brown", w: 40, speed: -14, depth: .82, phase: .65 },
+  { src: "grey", w: 48, speed: 36, depth: .38, phase: .9, alpha: .7 },
+].map((f, i) => ({ ...f, img: FISH[f.src], wig: 0.5 + (i % 4) * 0.12 }));
+const speedScale = reduced ? 0.2 : 1;
+const WIGGLE = reduced ? 0 : (4 * Math.PI) / 180; // tail swing, ±4°
+const GRAVITY = 900; // px/s², splash droplets
+const jumps = [], drops = [];
+
+// (x, y) is the sprite centre; the wiggle pivots a little ahead of it, like a tail beat.
+const drawSprite = (ctx, img, x, y, w, flip, pitch, wiggle, alpha) => {
+  if (!img.naturalWidth) return;
+  const h = (w * img.naturalHeight) / img.naturalWidth;
+  ctx.save();
+  ctx.globalAlpha = alpha;
+  ctx.translate(x, y);
+  ctx.scale(flip, 1);
+  ctx.rotate(pitch);
+  ctx.translate(w * 0.1, 0);
+  ctx.rotate(wiggle);
+  ctx.drawImage(img, -w * 0.6, -h / 2, w, h);
+  ctx.restore();
+};
+
+const splash = (x, y, size) => {
+  glass.ripple(x, y + 6, 0.6 + size * 0.9);
+  const t0 = performance.now();
+  for (let i = Math.round(5 + size * 9); i > 0; i--) {
+    const vy = -rand(70, 110 + size * 150);
+    drops.push({ x, y, t0, vx: rand(-1, 1) * (50 + size * 90), vy, r: rand(1.5, 3.5), T: (2 * -vy) / GRAVITY + 0.08 });
+  }
+};
+
+const drawFish = (ctx) => {
+  const now = performance.now(), t = now / 1000;
+  const V = innerHeight, W = innerWidth, wl = waterline(), cam = camera();
+  const top = V * 0.86 + 70, bottom = V * 1.78;
+  for (const f of SCHOOL) {
+    const ts = t * speedScale, span = W + f.w * 2;
+    const x = ((((ts * f.speed + f.phase * span) % span) + span) % span) - f.w / 2;
+    const y = top + f.depth * (bottom - top) - cam + Math.sin(ts * 0.8 + f.phase * 9) * 12;
+    drawSprite(ctx, f.img, x, y, f.w, Math.sign(f.speed), 0, Math.sin((t * Math.PI) / f.wig + f.phase * 20) * WIGGLE, f.alpha ?? 1);
+  }
+  // Leaps: a parabola in time (constant gravity), the sprite pitched along it; depth below the waterline
+  // is +d0 at both ends and -H (in the air) at the apex. Crossing the surface splashes.
+  for (let i = jumps.length - 1; i >= 0; i--) {
+    const j = jumps[i], s = (now - j.start) / j.T;
+    if (s < 0) continue;
+    if (s >= 1) { jumps.splice(i, 1); continue; }
+    const x = j.x0 + j.dir * j.D * s;
+    const rel = j.d0 - 4 * (j.H + j.d0) * s * (1 - s);
+    const above = rel < 0;
+    if (above !== j.above) { splash(x, wl, above ? 0.45 : 1); j.above = above; }
+    const pitch = Math.atan2(-4 * (j.H + j.d0) * (1 - 2 * s), j.D);
+    drawSprite(ctx, j.img, x, wl + rel, j.w, j.dir, pitch, Math.sin((t * Math.PI) / 0.22) * WIGGLE, Math.min(1, s / 0.12, (1 - s) / 0.15));
+  }
+  ctx.fillStyle = "#e9fbff";
+  for (let i = drops.length - 1; i >= 0; i--) {
+    const d = drops[i], a = (now - d.t0) / 1000;
+    if (a >= d.T) { drops.splice(i, 1); continue; }
+    ctx.globalAlpha = Math.min(1, (d.T - a) / (d.T * 0.2));
+    ctx.beginPath();
+    ctx.arc(d.x + d.vx * a, d.y + d.vy * a + 0.5 * GRAVITY * a * a, d.r, 0, Math.PI * 2);
+    ctx.fill();
+  }
+  ctx.globalAlpha = 1;
+};
+
+const glass = createAquaGlass({
   canvas: document.getElementById("gl"),
   scene,
   uniforms: { u_progress: progress },
+  sprites: drawFish,
+  // 3 css px scene pixels, ordered-dithered to 8 levels per channel
+  dither: { size: 3, levels: 8 },
   // ripples only start below the waterline (shader WL = V*.86, camera = progress*V*.95)
-  ripples: {
-    camera: () => progress() * innerHeight * 0.95,
-    active: (x, y) => y > innerHeight * (0.86 - progress() * 0.95) + 4,
-  },
+  ripples: { camera, active: (x, y) => y > waterline() + 4 },
 });
+
+// Leaping fish: every few seconds one fish (sometimes a little school) jumps out of the water while the
+// waterline is on screen.
+if (glass && !reduced) {
+  // bright sprites only: green and grey vanish against the hills
+  const LEAPERS = ["orange", "yellow", "red", "pink"];
+  const leap = () => {
+    const W = innerWidth, wl = waterline();
+    if (!document.hidden && wl > 80 && wl < innerHeight - 40) {
+      const dir = Math.random() < 0.5 ? 1 : -1;
+      const D = Math.min(rand(160, 300), W * 0.5), H = rand(90, 170), d0 = 55, T = rand(1300, 1600);
+      const x0 = dir > 0 ? rand(W * 0.05, W * 0.95 - D) : rand(W * 0.05 + D, W * 0.95);
+      const school = Math.random() < 0.3 ? 2 + ((Math.random() * 2) | 0) : 1;
+      const img = FISH[LEAPERS[(Math.random() * LEAPERS.length) | 0]];
+      const w = rand(50, 64);
+      for (let i = 0; i < school; i++) {
+        jumps.push({ img, w: w - i * 5, x0: x0 - dir * i * 34, dir, D, H: H - i * 14, d0, T, start: performance.now() + i * 180, above: false });
+      }
+    }
+    setTimeout(leap, rand(2500, 6500));
+  };
+  setTimeout(leap, 1800);
+}
 </script>
 </body>
 </html>
