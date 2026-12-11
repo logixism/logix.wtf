@@ -813,9 +813,10 @@ const dropFood = (x, y, air, vx = 0, vy = 0) => {
   pellets.push({ x, y: y + camera(), air, vx, vy, ph: rand(0, 6.3), born: performance.now(), color: foodColor() });
 };
 // ---------- plants ----------
-// Clicking the sand plants something colourful that grows in and sways. After a while hungry fish come
-// to nibble it, bite by bite, until it's gone; the more plants there are, the sooner and harder they graze.
-const MAX_PLANTS = 30;
+// Clicking the sand plants something colourful that grows in and sways. The sea floor comfortably holds
+// PLANT_ROOM plants: fish nibble those now and then, but a bite never takes more than they can regrow.
+// Plant past that and the fish eat the excess down to nothing, sooner and harder the more crowded it is.
+const MAX_PLANTS = 30, PLANT_ROOM = 8, NIBBLE_FLOOR = 0.4, REGROW = 0.04; // regrow: size per second
 const PLANT_COLORS = { // [body, highlight]
   kelp: [["#2fd36b", "#9dffb8"], ["#1fc7a6", "#9ffff0"], ["#ff5fa8", "#ffc2de"], ["#a86bff", "#dcc4ff"], ["#ffb02e", "#ffe2a0"]],
   coral: [["#ff5f6d", "#ffb3ba"], ["#ff9a3c", "#ffd3a8"], ["#ff6fd8", "#ffc4f0"], ["#9b6bff", "#d6c2ff"], ["#3fd6ff", "#b8f1ff"]],
@@ -869,6 +870,16 @@ const drawPlant = (ctx, p, t, now, cam) => {
   ctx.save();
   ctx.translate(p.x, floorAt(p.x) - cam + 3);
   ctx.scale(s, s);
+  if (night > 0.05) {
+    // at night plants glow softly in their highlight colour, like the fish
+    const r = p.h * 0.75, cy = -p.h * 0.45, glow = ctx.createRadialGradient(0, cy, 0, 0, cy, r);
+    glow.addColorStop(0, p.light);
+    glow.addColorStop(1, `${p.light}00`);
+    ctx.globalAlpha = 0.4 * smooth(0.3, 0.85, night);
+    ctx.fillStyle = glow;
+    ctx.fillRect(-r, cy - r, 2 * r, 2 * r);
+    ctx.globalAlpha = 1;
+  }
   ctx.lineCap = ctx.lineJoin = "round";
   if (p.kind === "kelp") {
     // ribbons that sway more toward the tip, with a rippling edge and a light midrib
@@ -1002,10 +1013,13 @@ const drawFish = (ctx) => {
     if (p.y > floor || now - p.born > 15000) pellets.splice(i, 1);
   }
 
-  // plants sit behind the fish; crowding makes the fish graze sooner, more often and in bigger bites
+  // plants sit behind the fish. Within the room they regrow and only get the odd nibble; past it the fish
+  // graze the excess away, sooner, more often and in bigger bites the more excess there is.
+  const crowd = plants.length, excess = Math.max(0, crowd - PLANT_ROOM);
+  if (!excess) for (const p of plants) p.size = Math.min(1, p.size + REGROW * dt);
   for (const p of plants) drawPlant(ctx, p, t, now, cam);
-  const crowd = plants.length, grace = Math.max(4000, 22000 - crowd * 1500);
-  const grazeRate = 0.08 * (1 + crowd / 4), bite = 0.2 * (1 + crowd / 8);
+  const grace = excess ? Math.max(3000, 12000 - excess * 1000) : 15000;
+  const grazeRate = excess ? 0.1 * (1 + excess / 3) : 0.02, bite = excess ? 0.25 * (1 + excess / 6) : 0.15;
 
   for (const f of SCHOOL) {
     // the path: a lane at the fish's depth that wraps around the screen (y in world px)
@@ -1075,14 +1089,15 @@ const drawFish = (ctx) => {
     if (!food && f.plant) {
       const p = f.plant, [gx, gy] = biteSpot(p, now);
       if (Math.hypot(gx - f.x, gy - f.y) < f.w * 0.6) {
-        p.size -= bite;
+        // only excess plants can be eaten away; the rest just get trimmed and regrow
+        p.size = excess ? p.size - bite : Math.max(NIBBLE_FLOOR, p.size - bite);
         crumbs(gx, gy, p.main, 4);
         if (p.size <= 0) {
           plants.splice(plants.indexOf(p), 1);
           crumbs(gx, gy, p.light, 8);
         }
         f.plant = null;
-        f.full = now + rand(3000, 7000) / (1 + crowd / 6);
+        f.full = now + rand(3000, 7000) / (1 + excess / 3);
       }
     }
 
