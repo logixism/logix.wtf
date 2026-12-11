@@ -22,8 +22,9 @@ html {
   cursor: url("assets/cursor/arrow.png") 4 3, default;
   cursor: image-set(url("assets/cursor/arrow.png") 1x, url("assets/cursor/arrow@2x.png") 2x) 4 3, default;
 }
-/* html.over-sky: the pointer is on the sun or moon, which toggles day and night (script) */
-a, button, .counter .ok, html.over-sky {
+/* html.over-sky / .over-sand: the pointer is on the sun or moon (toggles day and night) or on the sea floor
+   (plants something); both set by script */
+a, button, .counter .ok, html.over-sky, html.over-sand {
   cursor: url("assets/cursor/link.png") 11 2, pointer;
   cursor: image-set(url("assets/cursor/link.png") 1x, url("assets/cursor/link@2x.png") 2x) 11 2, pointer;
 }
@@ -726,6 +727,8 @@ vec3 scene(vec2 p){
 const progress = () => scrollY / Math.max(1, document.documentElement.scrollHeight - innerHeight);
 const camera = () => progress() * innerHeight * 0.95;
 const waterline = () => innerHeight * 0.86 - camera();
+// the sea floor at x, in world px (mirrors floorY in the shader)
+const floorAt = (x) => innerHeight * 1.84 + Math.sin(x * 0.008) * 14 + Math.sin(x * 0.03) * 4;
 const rand = (a, b) => a + Math.random() * (b - a);
 const smooth = (a, b, x) => { const k = Math.min(1, Math.max(0, (x - a) / (b - a))); return k * k * (3 - 2 * k); };
 
@@ -748,7 +751,9 @@ const skyBody = () => {
 };
 const onSkyBody = (x, y) => { const b = skyBody(); return Math.hypot(x - b.x, y - b.y) < 48 && y < waterline(); };
 addEventListener("pointermove", (e) => {
-  document.documentElement.classList.toggle("over-sky", e.target.closest("a, button, .xp") === null && onSkyBody(e.clientX, e.clientY));
+  const free = e.target.closest("a, button, .xp") === null, root = document.documentElement.classList;
+  root.toggle("over-sky", free && onSkyBody(e.clientX, e.clientY));
+  root.toggle("over-sand", free && e.clientY + camera() > floorAt(e.clientX) - 6);
 }, { passive: true });
 
 // ---------- fish ----------
@@ -775,6 +780,8 @@ const SCHOOL = [
   ...f, img: FISH[f.src], wig: 0.5 + (i % 4) * 0.12,
   // steered state: position (x screen, y world px; set on the first frame), velocity, facing (±1), tail-beat phase
   x: null, y: 0, vx: 0, vy: 0, face: Math.sign(f.speed), beat: f.phase * 20,
+  // grazing: the plant it's heading for, and when it's hungry again (performance.now ms)
+  plant: null, full: 0,
 }));
 const speedScale = reduced ? 0.2 : 1;
 const WIGGLE = reduced ? 0 : (4 * Math.PI) / 180; // tail swing, ±4°
@@ -805,9 +812,142 @@ const dropFood = (x, y, air, vx = 0, vy = 0) => {
   if (pellets.length >= MAX_PELLETS) pellets.shift();
   pellets.push({ x, y: y + camera(), air, vx, vy, ph: rand(0, 6.3), born: performance.now(), color: foodColor() });
 };
+// ---------- plants ----------
+// Clicking the sand plants something colourful that grows in and sways. After a while hungry fish come
+// to nibble it, bite by bite, until it's gone; the more plants there are, the sooner and harder they graze.
+const MAX_PLANTS = 30;
+const PLANT_COLORS = { // [body, highlight]
+  kelp: [["#2fd36b", "#9dffb8"], ["#1fc7a6", "#9ffff0"], ["#ff5fa8", "#ffc2de"], ["#a86bff", "#dcc4ff"], ["#ffb02e", "#ffe2a0"]],
+  coral: [["#ff5f6d", "#ffb3ba"], ["#ff9a3c", "#ffd3a8"], ["#ff6fd8", "#ffc4f0"], ["#9b6bff", "#d6c2ff"], ["#3fd6ff", "#b8f1ff"]],
+  anemone: [["#ff7ad9", "#fff0fa"], ["#7dffb2", "#f0fff6"], ["#ffd84a", "#fffbe0"], ["#6fd3ff", "#effaff"]],
+  grass: [["#6be36b", "#c8ffc8"], ["#36c9a0", "#b8ffe9"], ["#c6f04a", "#f2ffc4"], ["#ff8ad6", "#ffd6f1"]],
+};
+const plants = [], bits = [];
+const pick = (list) => list[(Math.random() * list.length) | 0];
+// Shapes stay chunky (≥ 2 scene pixels wide) so they survive the 3px pixelation.
+// branching coral: segments [x1, y1, x2, y2, width, isTip] growing up from (x, y)
+const growCoral = (out, x, y, ang, len, w, depth) => {
+  const x2 = x + Math.sin(ang) * len, y2 = y - Math.cos(ang) * len;
+  out.push([x, y, x2, y2, w, depth === 0]);
+  if (depth > 0) for (let i = Math.random() < 0.3 ? 3 : 2; i > 0; i--) growCoral(out, x2, y2, ang + rand(-0.7, 0.7), len * rand(0.6, 0.8), w * 0.7, depth - 1);
+};
+const plantAt = (x) => {
+  if (plants.length >= MAX_PLANTS) plants.shift();
+  const kind = pick(["kelp", "kelp", "coral", "coral", "anemone", "grass"]);
+  const [main, light] = pick(PLANT_COLORS[kind]);
+  const p = { kind, main, light, x, born: performance.now(), size: 1, h: 0, parts: [] };
+  if (kind === "kelp") {
+    p.h = rand(90, 170);
+    for (let i = 1 + ((Math.random() * 3) | 0); i > 0; i--) p.parts.push({ dx: rand(-10, 10), h: p.h * rand(0.7, 1), w: rand(10, 16), ph: rand(0, 6.3) });
+  } else if (kind === "grass") {
+    p.h = rand(40, 75);
+    for (let i = 5 + ((Math.random() * 4) | 0); i > 0; i--) p.parts.push({ dx: rand(-14, 14), h: p.h * rand(0.6, 1), lean: rand(-0.4, 0.4), ph: rand(0, 6.3) });
+  } else if (kind === "coral") {
+    p.h = rand(55, 95);
+    growCoral(p.parts, 0, 0, rand(-0.15, 0.15), p.h * 0.42, 12, 3);
+  } else {
+    p.h = rand(36, 54);
+    const n = 9 + ((Math.random() * 5) | 0);
+    for (let i = 0; i < n; i++) p.parts.push({ a: -1.1 + (2.2 * i) / (n - 1), len: p.h * rand(0.7, 1), ph: rand(0, 6.3) });
+  }
+  plants.push(p);
+};
+// pops in over 1.2s with a little overshoot, then shrinks as it's eaten
+const plantScale = (p, now) => {
+  const k = Math.min(1, (now - p.born) / 1200) - 1;
+  return (1 + 2.4 * k ** 3 + 1.4 * k ** 2) * (0.3 + 0.7 * p.size);
+};
+// where a fish bites (world px): a bit over halfway up
+const biteSpot = (p, now) => [p.x, floorAt(p.x) + 3 - p.h * plantScale(p, now) * 0.6];
+const crumbs = (x, y, color, n) => {
+  for (let i = 0; i < n; i++) bits.push({ x, y, color, vx: rand(-30, 30), vy: rand(-30, 10), t0: performance.now(), life: rand(0.6, 1.2) });
+};
+
+const drawPlant = (ctx, p, t, now, cam) => {
+  const s = plantScale(p, now);
+  if (s <= 0.01) return;
+  ctx.save();
+  ctx.translate(p.x, floorAt(p.x) - cam + 3);
+  ctx.scale(s, s);
+  ctx.lineCap = ctx.lineJoin = "round";
+  if (p.kind === "kelp") {
+    // ribbons that sway more toward the tip, with a rippling edge and a light midrib
+    for (const b of p.parts) {
+      const N = 10, mid = [], halves = [];
+      for (let i = 0; i <= N; i++) {
+        const k = i / N;
+        mid.push([b.dx + Math.sin(t * 1.1 + b.ph + k * 2.2) * k ** 1.4 * 12, -k * b.h]);
+        halves.push((b.w * (1 - k * 0.6) * (0.8 + 0.2 * Math.sin(k * 14 + t * 2 + b.ph))) / 2);
+      }
+      ctx.fillStyle = p.main;
+      ctx.beginPath();
+      mid.forEach(([x, y], i) => ctx.lineTo(x - halves[i], y));
+      for (let i = N; i >= 0; i--) ctx.lineTo(mid[i][0] + halves[i], mid[i][1]);
+      ctx.fill();
+      ctx.strokeStyle = p.light;
+      ctx.lineWidth = 3;
+      ctx.beginPath();
+      mid.forEach(([x, y]) => ctx.lineTo(x, y));
+      ctx.stroke();
+    }
+  } else if (p.kind === "grass") {
+    ctx.strokeStyle = p.main;
+    ctx.lineWidth = 5;
+    ctx.fillStyle = p.light;
+    for (const b of p.parts) {
+      const tipX = b.dx + b.lean * b.h + Math.sin(t * 1.4 + b.ph) * 6;
+      ctx.beginPath();
+      ctx.moveTo(b.dx, 0);
+      ctx.quadraticCurveTo(b.dx + b.lean * b.h * 0.3, -b.h * 0.55, tipX, -b.h);
+      ctx.stroke();
+      ctx.fillRect(tipX - 2.5, -b.h - 2.5, 5, 5);
+    }
+  } else if (p.kind === "coral") {
+    ctx.strokeStyle = p.main;
+    for (const [x1, y1, x2, y2, w] of p.parts) {
+      ctx.lineWidth = w;
+      ctx.beginPath();
+      ctx.moveTo(x1, y1);
+      ctx.lineTo(x2, y2);
+      ctx.stroke();
+    }
+    ctx.strokeStyle = p.light;
+    ctx.fillStyle = p.light;
+    for (const [x1, y1, x2, y2, w, tip] of p.parts) {
+      ctx.lineWidth = Math.max(3, w * 0.35);
+      ctx.beginPath();
+      ctx.moveTo(x1 - w * 0.2, y1);
+      ctx.lineTo(x2 - w * 0.2, y2);
+      ctx.stroke();
+      if (tip) { ctx.beginPath(); ctx.arc(x2, y2, w * 0.7, 0, Math.PI * 2); ctx.fill(); }
+    }
+  } else {
+    // anemone: a squat body and a crown of swaying tentacles with bright tips
+    ctx.fillStyle = p.main;
+    ctx.beginPath();
+    ctx.ellipse(0, -7, 18, 11, 0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.strokeStyle = p.main;
+    ctx.lineWidth = 5.5;
+    const tips = [];
+    for (const b of p.parts) {
+      const ex = Math.sin(b.a) * b.len * 0.85 + Math.sin(t * 1.6 + b.ph) * 5, ey = -6 - Math.cos(b.a) * b.len;
+      ctx.beginPath();
+      ctx.moveTo(Math.sin(b.a) * 11, -8);
+      ctx.quadraticCurveTo(Math.sin(b.a) * b.len * 0.25, -6 - b.len * 0.6, ex, ey);
+      ctx.stroke();
+      tips.push([ex, ey]);
+    }
+    ctx.fillStyle = p.light;
+    for (const [x, y] of tips) { ctx.beginPath(); ctx.arc(x, y, 3.6, 0, Math.PI * 2); ctx.fill(); }
+  }
+  ctx.restore();
+};
+
 addEventListener("pointerdown", (e) => {
   if (e.button !== 0 || e.target.closest("a, button, .xp")) return;
   if (onSkyBody(e.clientX, e.clientY)) { nightTarget = nightTarget ? 0 : 1; return; }
+  if (e.clientY + camera() > floorAt(e.clientX) - 6) { plantAt(e.clientX); return; }
   if (e.clientY > waterline()) dropFood(e.clientX, e.clientY, false);
   else for (let i = 0; i < 3; i++) dropFood(e.clientX + rand(-6, 6), e.clientY, true, rand(-50, 50), rand(-160, -40));
 });
@@ -862,6 +1002,11 @@ const drawFish = (ctx) => {
     if (p.y > floor || now - p.born > 15000) pellets.splice(i, 1);
   }
 
+  // plants sit behind the fish; crowding makes the fish graze sooner, more often and in bigger bites
+  for (const p of plants) drawPlant(ctx, p, t, now, cam);
+  const crowd = plants.length, grace = Math.max(4000, 22000 - crowd * 1500);
+  const grazeRate = 0.08 * (1 + crowd / 4), bite = 0.2 * (1 + crowd / 8);
+
   for (const f of SCHOOL) {
     // the path: a lane at the fish's depth that wraps around the screen (y in world px)
     const ts = t * speedScale, span = W + f.w * 2, pathV = f.speed * speedScale;
@@ -884,8 +1029,23 @@ const drawFish = (ctx) => {
       ax = 4 * (food.x - f.x) - 3 * f.vx;
       ay = 4 * (food.y - f.y) - 3 * f.vy;
     } else {
-      ax = 2.5 * (tx - f.x) + 2.2 * (pathV - f.vx);
-      ay = 2.5 * (py - f.y) - 2.2 * f.vy;
+      // grazing: a hungry fish picks the nearest plant that has been there a while and swims over for a bite
+      if (f.plant && !plants.includes(f.plant)) f.plant = null;
+      if (!f.plant && crowd && now > f.full && Math.random() < dt * grazeRate) {
+        let near = 700;
+        for (const p of plants) {
+          const d = Math.hypot(p.x - f.x, floorAt(p.x) - f.y);
+          if (now - p.born > grace && d < near) { near = d; f.plant = p; }
+        }
+      }
+      if (f.plant) {
+        const [gx, gy] = biteSpot(f.plant, now);
+        ax = 3 * (gx - f.x) - 2.6 * f.vx;
+        ay = 3 * (gy - f.y) - 2.6 * f.vy;
+      } else {
+        ax = 2.5 * (tx - f.x) + 2.2 * (pathV - f.vx);
+        ay = 2.5 * (py - f.y) - 2.2 * f.vy;
+      }
     }
     if (pointer) {
       const dx = f.x - pointer.x, dy = f.y - cam - pointer.y, d = Math.hypot(dx, dy);
@@ -904,12 +1064,26 @@ const drawFish = (ctx) => {
     if (f.x > W + f.w) f.x -= span;
     else if (f.x < -f.w) f.x += span;
     // stay in the water (world waterline is V * .86)
-    const ceil = V * 0.86 + f.w * 0.5;
+    const ceil = V * 0.86 + f.w * 0.5, sand = floorAt(f.x) - f.w * 0.35;
     if (f.y < ceil) { f.y = ceil; f.vy = Math.max(f.vy, 0); }
+    if (f.y > sand) { f.y = sand; f.vy = Math.min(f.vy, 0); }
 
     if (food && best < f.w * 0.4) {
       pellets.splice(pellets.indexOf(food), 1);
       glass.burst(food.x, food.y - cam);
+    }
+    if (!food && f.plant) {
+      const p = f.plant, [gx, gy] = biteSpot(p, now);
+      if (Math.hypot(gx - f.x, gy - f.y) < f.w * 0.6) {
+        p.size -= bite;
+        crumbs(gx, gy, p.main, 4);
+        if (p.size <= 0) {
+          plants.splice(plants.indexOf(p), 1);
+          crumbs(gx, gy, p.light, 8);
+        }
+        f.plant = null;
+        f.full = now + rand(3000, 7000) / (1 + crowd / 6);
+      }
     }
 
     // face the way it actually moves; pitch with its climb; beat the tail faster when darting
@@ -926,6 +1100,16 @@ const drawFish = (ctx) => {
     }
     drawSprite(ctx, f.img, f.x, f.y - cam, f.w, f.face, pitch, Math.sin(f.beat) * WIGGLE, f.alpha ?? 1);
   }
+
+  // crumbs from bitten plants drift and fade
+  for (let i = bits.length - 1; i >= 0; i--) {
+    const b = bits[i], age = (now - b.t0) / 1000;
+    if (age > b.life) { bits.splice(i, 1); continue; }
+    ctx.globalAlpha = 1 - age / b.life;
+    ctx.fillStyle = b.color;
+    ctx.fillRect(b.x + b.vx * age - 1.5, b.y + b.vy * age - 10 * age * age - cam - 1.5, 3, 3);
+  }
+  ctx.globalAlpha = 1;
 
   // a pale halo behind each pellet (a stroke would be thinner than a scene pixel) keeps dark and blue
   // flakes readable against the water
