@@ -855,6 +855,15 @@ const drawFish = (ctx) => {
     drawSprite(ctx, f.img, f.x, f.y - cam, f.w, f.face, pitch, Math.sin(f.beat) * WIGGLE, f.alpha ?? 1);
   }
 
+  // a pale halo behind each pellet (a stroke would be thinner than a scene pixel) keeps dark and blue
+  // flakes readable against the water
+  ctx.fillStyle = "rgb(255 255 255 / .9)";
+  ctx.beginPath();
+  for (const p of pellets) {
+    ctx.moveTo(p.x + 5.5, p.y - cam);
+    ctx.arc(p.x, p.y - cam, 5.5, 0, Math.PI * 2);
+  }
+  ctx.fill();
   for (const p of pellets) {
     ctx.fillStyle = p.color;
     ctx.beginPath();
