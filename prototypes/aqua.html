@@ -701,11 +701,31 @@ const SCHOOL = [
   { src: "green", w: 44, speed: 30, depth: .7, phase: .05 },
   { src: "brown", w: 40, speed: -14, depth: .82, phase: .65 },
   { src: "grey", w: 48, speed: 36, depth: .38, phase: .9, alpha: .7 },
-].map((f, i) => ({ ...f, img: FISH[f.src], wig: 0.5 + (i % 4) * 0.12 }));
+].map((f, i) => ({
+  ...f, img: FISH[f.src], wig: 0.5 + (i % 4) * 0.12,
+  // steered state: position (x screen, y world px; set on the first frame), velocity, facing (±1), tail-beat phase
+  x: null, y: 0, vx: 0, vy: 0, face: Math.sign(f.speed), beat: f.phase * 20,
+}));
 const speedScale = reduced ? 0.2 : 1;
 const WIGGLE = reduced ? 0 : (4 * Math.PI) / 180; // tail swing, ±4°
 const GRAVITY = 900; // px/s², splash droplets
 const jumps = [], drops = [];
+
+// Interaction: fish scatter from the pointer, and clicking the water drops food (pellets sink in world
+// coordinates, so they scroll with the water) that nearby fish swim over to eat.
+const FLEE_R = 120, FOOD_R = 380, MAX_PELLETS = 8;
+const pellets = [];
+let pointer = null;
+addEventListener("pointermove", (e) => { pointer = { x: e.clientX, y: e.clientY }; }, { passive: true });
+document.documentElement.addEventListener("pointerleave", () => { pointer = null; });
+// a finger only scares fish while it is down
+addEventListener("pointerup", (e) => { if (e.pointerType !== "mouse") pointer = null; });
+addEventListener("pointerdown", (e) => {
+  if (e.button !== 0 || e.target.closest("a, button, .xp, .orb-wrap") || e.clientY < waterline() + 10) return;
+  if (pellets.length >= MAX_PELLETS) pellets.shift();
+  pellets.push({ x: e.clientX, y: e.clientY + camera(), ph: rand(0, 6.3), born: performance.now() });
+});
+let lastFishFrame = performance.now();
 
 // (x, y) is the sprite centre; the wiggle pivots a little ahead of it, like a tail beat.
 const drawSprite = (ctx, img, x, y, w, flip, pitch, wiggle, alpha) => {
@@ -732,14 +752,79 @@ const splash = (x, y, size) => {
 };
 
 const drawFish = (ctx) => {
-  const now = performance.now(), t = now / 1000;
+  const now = performance.now(), t = now / 1000, dt = Math.min(0.05, (now - lastFishFrame) / 1000);
+  lastFishFrame = now;
   const V = innerHeight, W = innerWidth, wl = waterline(), cam = camera();
-  const top = V * 0.86 + 70, bottom = V * 1.78;
+  const top = V * 0.86 + 70, bottom = V * 1.78, floor = V * 1.84;
+
+  for (let i = pellets.length - 1; i >= 0; i--) {
+    const p = pellets[i];
+    p.y += 22 * dt;
+    p.x += Math.sin(t * 2 + p.ph) * 0.2;
+    if (p.y > floor || now - p.born > 15000) pellets.splice(i, 1);
+  }
+
   for (const f of SCHOOL) {
-    const ts = t * speedScale, span = W + f.w * 2;
-    const x = ((((ts * f.speed + f.phase * span) % span) + span) % span) - f.w / 2;
-    const y = top + f.depth * (bottom - top) - cam + Math.sin(ts * 0.8 + f.phase * 9) * 12;
-    drawSprite(ctx, f.img, x, y, f.w, Math.sign(f.speed), 0, Math.sin((t * Math.PI) / f.wig + f.phase * 20) * WIGGLE, f.alpha ?? 1);
+    // the path: a lane at the fish's depth that wraps around the screen (y in world px)
+    const ts = t * speedScale, span = W + f.w * 2, pathV = f.speed * speedScale;
+    const px = ((((ts * f.speed + f.phase * span) % span) + span) % span) - f.w / 2;
+    const py = top + f.depth * (bottom - top) + Math.sin(ts * 0.8 + f.phase * 9) * 12;
+    if (f.x === null) { f.x = px; f.y = py; f.vx = pathV; }
+    // aim for the copy of the wrapping path nearest the fish, so pulling it away never makes it jump
+    const tx = px + span * Math.round((f.x - px) / span);
+
+    // steering: swim toward the nearest pellet in reach, else a spring back onto the path (matching its
+    // speed); the pointer pushes fish away
+    let food = null, best = FOOD_R;
+    for (const p of pellets) {
+      const d = Math.hypot(p.x - f.x, p.y - f.y);
+      if (d < best) { best = d; food = p; }
+    }
+    let ax, ay;
+    if (food) {
+      ax = 4 * (food.x - f.x) - 3 * f.vx;
+      ay = 4 * (food.y - f.y) - 3 * f.vy;
+    } else {
+      ax = 2.5 * (tx - f.x) + 2.2 * (pathV - f.vx);
+      ay = 2.5 * (py - f.y) - 2.2 * f.vy;
+    }
+    if (pointer) {
+      const dx = f.x - pointer.x, dy = f.y - cam - pointer.y, d = Math.hypot(dx, dy);
+      if (d < FLEE_R && d > 0.1) {
+        const push = (1800 * (1 - d / FLEE_R)) / d;
+        ax += dx * push;
+        ay += dy * push;
+      }
+    }
+    f.vx += ax * dt;
+    f.vy += ay * dt;
+    const sp = Math.hypot(f.vx, f.vy);
+    if (sp > 420) { f.vx *= 420 / sp; f.vy *= 420 / sp; }
+    f.x += f.vx * dt;
+    f.y += f.vy * dt;
+    if (f.x > W + f.w) f.x -= span;
+    else if (f.x < -f.w) f.x += span;
+    // stay in the water (world waterline is V * .86)
+    const ceil = V * 0.86 + f.w * 0.5;
+    if (f.y < ceil) { f.y = ceil; f.vy = Math.max(f.vy, 0); }
+
+    if (food && best < f.w * 0.4) {
+      pellets.splice(pellets.indexOf(food), 1);
+      glass.burst(food.x, food.y - cam);
+    }
+
+    // face the way it actually moves; pitch with its climb; beat the tail faster when darting
+    if (Math.abs(f.vx) > 12) f.face = Math.sign(f.vx);
+    const pitch = Math.max(-0.6, Math.min(0.6, Math.atan2(f.vy, Math.abs(f.vx) + 1)));
+    f.beat += (dt * Math.PI * (1 + Math.abs(sp - Math.abs(pathV)) / 120)) / f.wig;
+    drawSprite(ctx, f.img, f.x, f.y - cam, f.w, f.face, pitch, Math.sin(f.beat) * WIGGLE, f.alpha ?? 1);
+  }
+
+  ctx.fillStyle = "#e07a2a";
+  for (const p of pellets) {
+    ctx.beginPath();
+    ctx.arc(p.x, p.y - cam, 3.5, 0, Math.PI * 2);
+    ctx.fill();
   }
   // Leaps: a parabola in time (constant gravity), the sprite pitched along it; depth below the waterline
   // is +d0 at both ends and -H (in the air) at the apex. Crossing the surface splashes.

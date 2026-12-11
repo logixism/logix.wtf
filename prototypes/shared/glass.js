@@ -375,8 +375,8 @@ function program(gl, fs) {
 // frosts the scene smoothly. It replaces sceneScale.
 // `sprites(ctx)` draws over the scene every frame, before dithering, into a 2D canvas at scene resolution
 // whose transform maps css px (so sprites pixelate and dither with the scene).
-// Returns { ripple(x, y, strength?) } to kick the ripple field from script (a no-op without ripples);
-// returns undefined without WebGL2.
+// Returns { ripple(x, y, strength?), burst(x, y) }: kick the ripple field (a no-op without ripples) or release
+// a cloud of rising bubbles, as a click does; returns undefined without WebGL2.
 export function createAquaGlass({ canvas, scene, look = {}, kinds = {}, sceneScale = 0.5, uniforms = {}, ripples = null, dither = null, sprites = null }) {
   const gl = canvas.getContext("webgl2", { antialias: false, alpha: false, powerPreference: "high-performance" });
   if (!gl) {
@@ -630,6 +630,9 @@ export function createAquaGlass({ canvas, scene, look = {}, kinds = {}, sceneSca
   return {
     ripple(x, y, strength = 1.4) {
       if (rip) kick = [x, y, strength];
+    },
+    burst(x, y) {
+      burstData.set([x, y, time, 1], (burstIdx++ % 8) * 4);
     },
   };
 }
