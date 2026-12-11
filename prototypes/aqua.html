@@ -240,20 +240,33 @@ html[data-activity="idle"] .lcd-link { display: none; }
 
 /* ---------- underwater desktop: every block is a window ---------- */
 .desktop { display: grid; grid-template-columns: repeat(12, minmax(0, 1fr)); gap: 3.5rem 1.5rem; align-items: start; }
-.w-player { grid-column: 1 / span 8; --rot: -1deg; }
-.w-counter { grid-column: 9 / span 4; justify-self: center; width: min(100%, 17rem); margin-top: 2.5rem; --rot: 2.5deg; }
+/* --tx / --ty: each window's drift periods, all different so they never sway in step */
+.w-player { grid-column: 1 / span 8; --rot: -1deg; --tx: 9s; --ty: 6.5s; }
+.w-counter { grid-column: 9 / span 4; justify-self: center; width: min(100%, 17rem); margin-top: 2.5rem; --rot: 2.5deg; --tx: 7.5s; --ty: 5.5s; }
 .w-proj { grid-column: span 4; }
-.w-proj.p1 { --rot: -2deg; } .w-proj.p2 { --rot: 1.5deg; margin-top: 2.5rem; } .w-proj.p3 { --rot: -1deg; margin-top: 1rem; }
-.w-msn { grid-column: 4 / span 6; --rot: -1deg; }
+.w-proj.p1 { --rot: -2deg; --tx: 8s; --ty: 6s; } .w-proj.p2 { --rot: 1.5deg; margin-top: 2.5rem; --tx: 10s; --ty: 7s; } .w-proj.p3 { --rot: -1deg; margin-top: 1rem; --tx: 8.5s; --ty: 5.8s; }
+.w-msn { grid-column: 4 / span 6; --rot: -1deg; --tx: 11s; --ty: 7.5s; }
 
 /* ---------- XP windows ---------- */
+/* Windows float: a few px of sway added to the translate only, so layout never moves. The sway keeps
+   running; --sway scales it and transitions to 0 when a window is used, so it eases home and back out.
+   (Removing the animation instead would snap: browsers don't transition out of a removed animation.) */
+@property --drift-x { syntax: "<length>"; inherits: false; initial-value: 0px; }
+@property --drift-y { syntax: "<length>"; inherits: false; initial-value: 0px; }
+@property --sway { syntax: "<number>"; inherits: false; initial-value: 1; }
+@keyframes drift-x { 25% { --drift-x: 5px; } 75% { --drift-x: -5px; } }
+@keyframes drift-y { 25% { --drift-y: -4px; } 75% { --drift-y: 4px; } }
 .xp {
   --r: 9px; position: relative; display: flex; flex-direction: column; color: #000; font: 12px var(--ui);
   border-radius: var(--r) var(--r) 4px 4px; background: #0842d8; padding: 0 3px 3px;
   box-shadow: 0 18px 40px rgb(0 30 90 / .45), inset 0 0 0 1px #0831d9;
-  rotate: var(--rot, 0deg); translate: var(--dx, 0) calc(var(--dy, 0px) + var(--lift, 0px));
-  transition: box-shadow .3s, rotate .5s var(--spring);
+  rotate: var(--rot, 0deg);
+  translate: calc(var(--dx, 0px) + var(--drift-x) * var(--sway)) calc(var(--dy, 0px) + var(--lift, 0px) + var(--drift-y) * var(--sway));
+  /* own layer: moving it must not re-run the #dither filters (CPU work in Safari) */
+  will-change: translate;
+  transition: box-shadow .3s, rotate .5s var(--spring), --sway .6s ease-out;
 }
+.xp:is(:hover, :focus-within, .dragging) { --sway: 0; }
 /* #dither (built in script) quantises each window like the background without pixelating its text. It sits
    on the window's parts rather than the window so the filter region stays tight (the drop shadow would
    otherwise multiply the filtered area; Safari runs SVG filters on the CPU). */
@@ -261,7 +274,7 @@ html[data-activity="idle"] .lcd-link { display: none; }
 /* Windows rest translucent over the water and come forward when used. filter: opacity() rather than
    opacity, which the reveal animation holds at 1. Only where hover exists, so touch keeps them solid. */
 @media (hover: hover) {
-  .xp { filter: opacity(.72); transition: box-shadow .3s, rotate .5s var(--spring), filter .25s; }
+  .xp { filter: opacity(.72); transition: box-shadow .3s, rotate .5s var(--spring), --sway .6s ease-out, filter .25s; }
   .xp:hover, .xp:focus-within, .xp.dragging { filter: opacity(1); }
 }
 .xp:hover { --rot: 0deg; box-shadow: 0 26px 60px rgb(0 30 90 / .55), inset 0 0 0 1px #0831d9; }
@@ -301,7 +314,10 @@ html[data-activity="idle"] .lcd-link { display: none; }
 .xp-status { display: flex; justify-content: space-between; align-items: center; padding: 3px 6px; font-size: 11px; }
 .xp-status span { display: inline-flex; align-items: center; gap: 3px; }
 .xp-status .icon { font-size: 13px; color: #1c6ce0; }
-.xp.reveal.in { animation-name: xpopen; }
+.xp.reveal.in {
+  animation: xpopen .9s var(--spring) var(--delay, 0s) forwards,
+    drift-x var(--tx, 9s) ease-in-out infinite, drift-y var(--ty, 6s) ease-in-out infinite;
+}
 @keyframes xpopen { 0% { opacity: 0; transform: scale(.55) translateY(30px); } 60% { opacity: 1; } 100% { opacity: 1; transform: none; } }
 
 /* ---------- socials: Messenger-style contact list ---------- */
