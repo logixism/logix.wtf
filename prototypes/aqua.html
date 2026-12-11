@@ -216,8 +216,7 @@ html[data-activity="idle"] .wmp-open { display: none; }
 .w-counter { grid-column: 9 / span 4; justify-self: center; width: min(100%, 17rem); margin-top: 2.5rem; --rot: 2.5deg; }
 .w-proj { grid-column: span 4; }
 .w-proj.p1 { --rot: -2deg; } .w-proj.p2 { --rot: 1.5deg; margin-top: 2.5rem; } .w-proj.p3 { --rot: -1deg; margin-top: 1rem; }
-.w-msn { grid-column: 2 / span 6; --rot: -1deg; }
-.msn-toast { grid-column: 9 / span 4; align-self: end; width: min(100%, 15rem); }
+.w-msn { grid-column: 4 / span 6; --rot: -1deg; }
 
 /* ---------- XP windows ---------- */
 .xp {
@@ -293,15 +292,6 @@ html[data-activity="idle"] .wmp-open { display: none; }
 .buddy:hover, .buddy:focus-visible { background: #316ac5; color: #fff; outline: 1px dotted #fff; outline-offset: -1px; }
 .buddy:hover small, .buddy:focus-visible small { color: #d6e4ff; }
 .buddy:hover .go, .buddy:focus-visible .go { opacity: 1; }
-.msn-toast {
-  overflow: hidden; border-radius: 6px; font: 12px var(--ui); color: #0b2d6b; margin-bottom: 1rem;
-  background: linear-gradient(#fff, #d8e8fc); box-shadow: 0 0 0 1px #5a7fb8, 0 16px 34px rgb(0 30 90 / .45);
-}
-.msn-toast header { display: flex; align-items: center; gap: 5px; padding: 4px 7px; color: #fff; font-weight: bold; background: linear-gradient(#6a9ef0, #2a5fc0); }
-.msn-toast header .icon { font-size: 15px; }
-.msn-toast div { display: flex; align-items: center; gap: 10px; padding: 14px 12px; }
-.msn-toast img { flex: none; width: 40px; aspect-ratio: 1; border-radius: 4px; border: 2px solid #5bd23c; object-fit: cover; }
-.msn-toast u { color: #0645ad; font-weight: bold; }
 
 /* fish sprites swim in a fixed layer between the shader background and the page */
 .aquarium { position: fixed; inset: 0; z-index: 0; overflow: hidden; pointer-events: none; }
@@ -320,7 +310,6 @@ html[data-activity="idle"] .wmp-open { display: none; }
   .chrome-stack > * { justify-self: center; }
   .desktop { grid-template-columns: minmax(0, 1fr); gap: 2rem; }
   .desktop > *, .desktop .xp { grid-column: 1; margin-top: 0; }
-  .msn-toast { display: none; }
 }
 @media (max-width: 30rem) {
   .wmp { flex-wrap: wrap; justify-content: center; gap: 12px; }
@@ -426,10 +415,6 @@ html[data-activity="idle"] .wmp-open { display: none; }
         </div>
       </div>
     </article>
-    <aside class="msn-toast reveal" style="--delay:.5s" aria-hidden="true">
-      <header><span class="icon">group</span>MSN Messenger</header>
-      <div><img src="https://api.lanyard.rest/804066391614423061.webp" alt="" /><span><u>logix</u> has just signed in.</span></div>
-    </aside>
   </section>
 </main>
 
