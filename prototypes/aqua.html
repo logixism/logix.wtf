@@ -17,6 +17,15 @@
   --spring: cubic-bezier(.2, 1.5, .35, 1);
 }
 html { background: #1d7fe8; color: #fff; font-family: var(--ui); scroll-behavior: smooth; }
+/* Aqua gel cursors (sources: assets/cursor/*.svg); window title bars keep the arrow, as on XP */
+html {
+  cursor: url("assets/cursor/arrow.png") 4 3, default;
+  cursor: image-set(url("assets/cursor/arrow.png") 1x, url("assets/cursor/arrow@2x.png") 2x) 4 3, default;
+}
+a, button, .counter .ok {
+  cursor: url("assets/cursor/link.png") 4 3, pointer;
+  cursor: image-set(url("assets/cursor/link.png") 1x, url("assets/cursor/link@2x.png") 2x) 4 3, pointer;
+}
 /* Rotating decorations (orbiting bubbles) must never widen the page. */
 html, body { overflow-x: clip; }
 ::selection { background: #316ac5; color: #fff; }
@@ -222,7 +231,7 @@ html[data-activity="idle"] .lcd-link { display: none; }
 .drum b { position: absolute; inset: 0 0 auto; display: grid; text-align: center; font: bold 24px/34px "Courier New", monospace; color: #f4f4f4; transition: translate 2.4s var(--spring); }
 .drum i { font-style: normal; }
 .counter .ok {
-  grid-column: 1 / -1; justify-self: center; min-width: 75px; padding: 3px 12px; border: 1px solid #003c74; border-radius: 3px; cursor: pointer;
+  grid-column: 1 / -1; justify-self: center; min-width: 75px; padding: 3px 12px; border: 1px solid #003c74; border-radius: 3px;
   font: 12px var(--ui); color: #000; background: linear-gradient(#fff, #ece9d8 85%, #d6d0c0); box-shadow: inset 0 -1px 0 #c9c3b3;
 }
 .counter .ok:hover { box-shadow: inset 0 2px 0 #ffd88a, inset 0 -2px 0 #f9b347, inset 2px 0 0 #fbc764, inset -2px 0 0 #fbc764; }
@@ -253,7 +262,7 @@ html[data-activity="idle"] .lcd-link { display: none; }
 .xp.dragging { transition: none; box-shadow: 0 34px 70px rgb(0 30 90 / .6), inset 0 0 0 1px #0831d9; }
 .xp-title {
   display: flex; align-items: center; gap: 6px; height: 30px; margin: 0 -3px; padding: 0 5px 0 8px; border-radius: var(--r) var(--r) 0 0;
-  color: #fff; font: bold 13px var(--title); text-shadow: 1px 1px #0a1a6e; cursor: grab; user-select: none; touch-action: none;
+  color: #fff; font: bold 13px var(--title); text-shadow: 1px 1px #0a1a6e; user-select: none; touch-action: none;
   background: linear-gradient(180deg, #5aa5ff 0%, #0a63f4 9%, #0056ea 50%, #0a60f2 88%, #0349d8 100%);
   box-shadow: inset 0 1px 0 rgb(255 255 255 / .35);
 }
@@ -522,14 +531,14 @@ for (const win of document.querySelectorAll(".xp")) {
     if (e.pointerType !== "mouse") return;
     const s = getComputedStyle(win);
     start = { x: e.clientX, y: e.clientY, dx: parseFloat(s.getPropertyValue("--dx")) || 0, dy: parseFloat(s.getPropertyValue("--dy")) || 0 };
-    win.style.zIndex = ++z; win.classList.add("dragging"); bar.setPointerCapture(e.pointerId); bar.style.cursor = "grabbing";
+    win.style.zIndex = ++z; win.classList.add("dragging"); bar.setPointerCapture(e.pointerId);
   });
   bar.addEventListener("pointermove", (e) => {
     if (!start) return;
     win.style.setProperty("--dx", `${start.dx + e.clientX - start.x}px`);
     win.style.setProperty("--dy", `${start.dy + e.clientY - start.y}px`);
   });
-  const end = () => { start = null; win.classList.remove("dragging"); bar.style.cursor = ""; };
+  const end = () => { start = null; win.classList.remove("dragging"); };
   bar.addEventListener("pointerup", end); bar.addEventListener("pointercancel", end);
 }
 

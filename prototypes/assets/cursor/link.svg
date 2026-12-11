@@ -1,0 +1,40 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="32" height="32" viewBox="0 0 32 32">
+  <!-- Green Aqua gel arrow with a bubble, for links and buttons; hotspot at the tip (4, 3).
+       Rendered to link.png / link@2x.png. -->
+  <defs>
+    <path id="a" d="M4 3 L4 25 L9.2 20.2 L12.6 28 L16.4 26.4 L13 18.8 L20 18.8 Z"/>
+    <clipPath id="inside"><use href="#a"/></clipPath>
+    <linearGradient id="gel" x1="0" y1="0" x2=".35" y2="1">
+      <stop offset="0" stop-color="#f0ffd8"/>
+      <stop offset=".35" stop-color="#8eea6c"/>
+      <stop offset=".58" stop-color="#2fb52f"/>
+      <stop offset="1" stop-color="#138a2c"/>
+    </linearGradient>
+    <radialGradient id="glow" cx="10" cy="29" r="9" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#e2ffb8" stop-opacity=".95"/>
+      <stop offset="1" stop-color="#e2ffb8" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="gloss" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#fff" stop-opacity=".95"/>
+      <stop offset="1" stop-color="#fff" stop-opacity=".08"/>
+    </linearGradient>
+    <radialGradient id="bubble" cx="22.6" cy="23.4" r="5.2" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#bff6ff" stop-opacity=".25"/>
+      <stop offset=".7" stop-color="#8ff6ff" stop-opacity=".45"/>
+      <stop offset="1" stop-color="#fff" stop-opacity=".95"/>
+    </radialGradient>
+    <filter id="shadow" x="-40%" y="-40%" width="180%" height="180%">
+      <feDropShadow dx="1" dy="2" stdDeviation="1.1" flood-color="#00320a" flood-opacity=".45"/>
+    </filter>
+  </defs>
+  <g filter="url(#shadow)">
+    <use href="#a" fill="#0d4d16" stroke="#0d4d16" stroke-width="3.2" stroke-linejoin="round"/>
+    <use href="#a" fill="url(#gel)" stroke="#fff" stroke-width="1.4" stroke-linejoin="round"/>
+  </g>
+  <g clip-path="url(#inside)">
+    <rect x="0" y="16" width="32" height="16" fill="url(#glow)"/>
+    <path d="M4 3 L4 15.5 Q8 12 14.5 13.4 Z" fill="url(#gloss)"/>
+  </g>
+  <circle cx="23.5" cy="24.5" r="5" fill="url(#bubble)" stroke="#0a5ad6" stroke-opacity=".55" stroke-width=".8"/>
+  <ellipse cx="21.8" cy="22.4" rx="1.8" ry="1.1" fill="#fff" transform="rotate(-35 21.8 22.4)"/>
+</svg>
