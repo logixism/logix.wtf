@@ -721,7 +721,17 @@ const jumps = [], drops = [];
 // Interaction: fish scatter from the pointer, and clicking drops food that nearby fish swim over to eat.
 // In the water a click drops one pellet (plus the bubbles); above it, it sprinkles a pinch of flakes that
 // fall in. Pellets live in world coordinates, so they scroll with the water.
-const FLEE_R = 120, FOOD_R = 380, MAX_PELLETS = 12;
+const FLEE_R = 120, FOOD_R = 380, MAX_PELLETS = 40;
+// A tub of flake food: mostly warm, some spirulina green and yellow, the odd fancy colour (weights sum to 1)
+const FOOD_COLORS = [
+  ["#e07a2a", .28], ["#b8642c", .16], ["#d6402c", .16], ["#f0b43a", .1], ["#6fa83a", .12],
+  ["#8a5a32", .08], ["#ff6fb4", .04], ["#9a6cf0", .03], ["#3fa6ff", .03],
+];
+const foodColor = () => {
+  let r = Math.random();
+  for (const [c, w] of FOOD_COLORS) if ((r -= w) < 0) return c;
+  return FOOD_COLORS[0][0];
+};
 const pellets = [];
 let pointer = null;
 addEventListener("pointermove", (e) => { pointer = { x: e.clientX, y: e.clientY }; }, { passive: true });
@@ -730,7 +740,7 @@ document.documentElement.addEventListener("pointerleave", () => { pointer = null
 addEventListener("pointerup", (e) => { if (e.pointerType !== "mouse") pointer = null; });
 const dropFood = (x, y, air, vx = 0, vy = 0) => {
   if (pellets.length >= MAX_PELLETS) pellets.shift();
-  pellets.push({ x, y: y + camera(), air, vx, vy, ph: rand(0, 6.3), born: performance.now() });
+  pellets.push({ x, y: y + camera(), air, vx, vy, ph: rand(0, 6.3), born: performance.now(), color: foodColor() });
 };
 addEventListener("pointerdown", (e) => {
   if (e.button !== 0 || e.target.closest("a, button, .xp")) return;
@@ -845,8 +855,8 @@ const drawFish = (ctx) => {
     drawSprite(ctx, f.img, f.x, f.y - cam, f.w, f.face, pitch, Math.sin(f.beat) * WIGGLE, f.alpha ?? 1);
   }
 
-  ctx.fillStyle = "#e07a2a";
   for (const p of pellets) {
+    ctx.fillStyle = p.color;
     ctx.beginPath();
     ctx.arc(p.x, p.y - cam, 3.5, 0, Math.PI * 2);
     ctx.fill();
