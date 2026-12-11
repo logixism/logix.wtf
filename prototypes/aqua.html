@@ -220,6 +220,7 @@ html[data-activity="idle"] .lcd-link { display: none; }
 .drum:last-child { background: #8a1010; }
 .drum::after { content: ""; position: absolute; inset: 0; pointer-events: none; background: linear-gradient(rgb(0 0 0 / .8), transparent 30%, rgb(255 255 255 / .14) 48%, transparent 62%, rgb(0 0 0 / .8)); }
 .drum b { position: absolute; inset: 0 0 auto; display: grid; text-align: center; font: bold 24px/34px "Courier New", monospace; color: #f4f4f4; transition: translate 2.4s var(--spring); }
+.drum i { font-style: normal; }
 .counter .ok {
   grid-column: 1 / -1; justify-self: center; min-width: 75px; padding: 3px 12px; border: 1px solid #003c74; border-radius: 3px; cursor: pointer;
   font: 12px var(--ui); color: #000; background: linear-gradient(#fff, #ece9d8 85%, #d6d0c0); box-shadow: inset 0 -1px 0 #c9c3b3;
@@ -387,7 +388,7 @@ html[data-activity="idle"] .lcd-link { display: none; }
         <span class="mb-icon" aria-hidden="true">i</span>
         <p><b>Congratulations!</b>You are visitor number:</p>
         <div class="odo" data-odo="12481" aria-label="12,481 page views"></div>
-        <button class="ok" type="button">OK</button>
+        <button class="ok" type="button">Count me again</button>
       </div>
     </article>
 
@@ -467,21 +468,42 @@ const syncPlay = () => {
 syncPlay();
 new MutationObserver(syncPlay).observe(document.documentElement, { attributes: true, attributeFilter: ["data-activity"] });
 
-// odometer: one drum per digit; OK spins it again
+// odometer: one drum per digit. Each strip is 0-9 plus a trailing 0, so 9 -> 0 keeps rolling
+// forward onto the extra 0 and then snaps back to the first one.
 const odo = document.querySelector("[data-odo]");
-const digits = odo.dataset.odo.padStart(7, "0");
-const cols = [...digits].map(() => {
+const DRUMS = 7, STEP = 100 / 11;
+let count = Number(odo.dataset.odo);
+const drums = Array.from({ length: DRUMS }, () => {
   const s = document.createElement("span"); const b = document.createElement("b");
   s.className = "drum";
-  b.innerHTML = "0123456789".split("").map((d) => `<i>${d}</i>`).join("");
-  s.append(b); odo.append(s); return b;
+  b.innerHTML = [..."01234567890"].map((d) => `<i>${d}</i>`).join("");
+  s.append(b); odo.append(s);
+  return { b, d: 0 };
 });
-const roll = () => cols.forEach((b, i) => setTimeout(() => { b.style.translate = `0 ${-Number(digits[i]) * 10}%`; }, i * 90));
+const showCount = ({ stagger = 0, duration = "" } = {}) => {
+  const ds = String(count).padStart(DRUMS, "0").slice(-DRUMS);
+  drums.forEach((dr, i) => {
+    const next = Number(ds[i]);
+    if (next === dr.d) return;
+    const wrap = dr.d === 9 && next === 0;
+    dr.d = next;
+    const spin = () => {
+      dr.b.style.transitionDuration = duration;
+      dr.b.style.translate = `0 ${-(wrap ? 10 : next) * STEP}%`;
+      if (!wrap) return;
+      dr.b.addEventListener("transitionend", () => {
+        if (dr.d !== 0) return;
+        dr.b.style.transition = "none"; dr.b.style.translate = "0 0";
+        dr.b.offsetWidth; dr.b.style.transition = "";
+      }, { once: true });
+    };
+    stagger ? setTimeout(spin, i * stagger) : spin();
+  });
+  odo.setAttribute("aria-label", `${count.toLocaleString("en")} page views`);
+};
 document.querySelector(".counter .ok").addEventListener("click", () => {
-  for (const b of cols) { b.style.transition = "none"; b.style.translate = "0 0"; }
-  odo.offsetWidth;
-  for (const b of cols) b.style.transition = "";
-  roll();
+  count++;
+  showCount({ duration: ".7s" });
 });
 
 // scroll reveal
@@ -490,7 +512,7 @@ const io = new IntersectionObserver((entries) => {
     if (!e.isIntersecting) continue;
     e.target.classList.add("in");
     io.unobserve(e.target);
-    if (e.target.classList.contains("w-counter")) roll();
+    if (e.target.classList.contains("w-counter")) showCount({ stagger: 90 });
   }
 }, { threshold: 0.15 });
 document.querySelectorAll(".reveal").forEach((el) => io.observe(el));
