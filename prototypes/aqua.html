@@ -258,6 +258,12 @@ html[data-activity="idle"] .lcd-link { display: none; }
    on the window's parts rather than the window so the filter region stays tight (the drop shadow would
    otherwise multiply the filtered area; Safari runs SVG filters on the CPU). */
 .xp > * { filter: url(#dither); }
+/* Windows rest translucent over the water and come forward when used. filter: opacity() rather than
+   opacity, which the reveal animation holds at 1. Only where hover exists, so touch keeps them solid. */
+@media (hover: hover) {
+  .xp { filter: opacity(.72); transition: box-shadow .3s, rotate .5s var(--spring), filter .25s; }
+  .xp:hover, .xp:focus-within, .xp.dragging { filter: opacity(1); }
+}
 .xp:hover { --rot: 0deg; box-shadow: 0 26px 60px rgb(0 30 90 / .55), inset 0 0 0 1px #0831d9; }
 .xp.dragging { transition: none; box-shadow: 0 34px 70px rgb(0 30 90 / .6), inset 0 0 0 1px #0831d9; }
 .xp-title {
