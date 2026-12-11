@@ -815,8 +815,9 @@ const dropFood = (x, y, air, vx = 0, vy = 0) => {
 // ---------- plants ----------
 // Clicking the sand plants something colourful that grows in and sways. The sea floor comfortably holds
 // PLANT_ROOM plants: fish nibble those now and then, but a bite never takes more than they can regrow.
-// Plant past that and the fish eat the excess down to nothing, sooner and harder the more crowded it is.
-const MAX_PLANTS = 30, PLANT_ROOM = 8, NIBBLE_FLOOR = 0.4, REGROW = 0.04; // regrow: size per second
+// Plant past that and the fish eat the excess (the newest plants first) down to nothing, sooner and harder
+// the more crowded it is. At MAX_PLANTS the sand takes no more until the fish have cleared some.
+const MAX_PLANTS = 40, PLANT_ROOM = 16, NIBBLE_FLOOR = 0.4, REGROW = 0.04; // regrow: size per second
 const PLANT_COLORS = { // [body, highlight]
   kelp: [["#2fd36b", "#9dffb8"], ["#1fc7a6", "#9ffff0"], ["#ff5fa8", "#ffc2de"], ["#a86bff", "#dcc4ff"], ["#ffb02e", "#ffe2a0"]],
   coral: [["#ff5f6d", "#ffb3ba"], ["#ff9a3c", "#ffd3a8"], ["#ff6fd8", "#ffc4f0"], ["#9b6bff", "#d6c2ff"], ["#3fd6ff", "#b8f1ff"]],
@@ -833,7 +834,7 @@ const growCoral = (out, x, y, ang, len, w, depth) => {
   if (depth > 0) for (let i = Math.random() < 0.3 ? 3 : 2; i > 0; i--) growCoral(out, x2, y2, ang + rand(-0.7, 0.7), len * rand(0.6, 0.8), w * 0.7, depth - 1);
 };
 const plantAt = (x) => {
-  if (plants.length >= MAX_PLANTS) plants.shift();
+  if (plants.length >= MAX_PLANTS) return;
   const kind = pick(["kelp", "kelp", "coral", "coral", "anemone", "grass"]);
   const [main, light] = pick(PLANT_COLORS[kind]);
   const p = { kind, main, light, x, born: performance.now(), size: 1, h: 0, parts: [] };
@@ -1043,13 +1044,21 @@ const drawFish = (ctx) => {
       ax = 4 * (food.x - f.x) - 3 * f.vx;
       ay = 4 * (food.y - f.y) - 3 * f.vy;
     } else {
-      // grazing: a hungry fish picks the nearest plant that has been there a while and swims over for a bite
+      // grazing: a hungry fish swims over for a bite once a plant has been there a while. The excess are the
+      // newest plants (planting order, index >= PLANT_ROOM), so it goes for the newest of those; otherwise
+      // the nearest plant. (The live list, not `crowd`: an earlier fish may have finished one off this frame.)
       if (f.plant && !plants.includes(f.plant)) f.plant = null;
-      if (!f.plant && crowd && now > f.full && Math.random() < dt * grazeRate) {
-        let near = 700;
-        for (const p of plants) {
-          const d = Math.hypot(p.x - f.x, floorAt(p.x) - f.y);
-          if (now - p.born > grace && d < near) { near = d; f.plant = p; }
+      if (!f.plant && plants.length && now > f.full && Math.random() < dt * grazeRate) {
+        if (plants.length > PLANT_ROOM) {
+          for (let i = plants.length - 1; i >= PLANT_ROOM; i--) {
+            if (now - plants[i].born > grace) { f.plant = plants[i]; break; }
+          }
+        } else {
+          let near = 700;
+          for (const p of plants) {
+            const d = Math.hypot(p.x - f.x, floorAt(p.x) - f.y);
+            if (now - p.born > grace && d < near) { near = d; f.plant = p; }
+          }
         }
       }
       if (f.plant) {
@@ -1089,8 +1098,8 @@ const drawFish = (ctx) => {
     if (!food && f.plant) {
       const p = f.plant, [gx, gy] = biteSpot(p, now);
       if (Math.hypot(gx - f.x, gy - f.y) < f.w * 0.6) {
-        // only excess plants can be eaten away; the rest just get trimmed and regrow
-        p.size = excess ? p.size - bite : Math.max(NIBBLE_FLOOR, p.size - bite);
+        // only excess plants (the newest) can be eaten away; the rest just get trimmed and regrow
+        p.size = plants.indexOf(p) >= PLANT_ROOM ? p.size - bite : Math.max(NIBBLE_FLOOR, p.size - bite);
         crumbs(gx, gy, p.main, 4);
         if (p.size <= 0) {
           plants.splice(plants.indexOf(p), 1);
