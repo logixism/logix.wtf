@@ -303,14 +303,16 @@ html[data-activity="idle"] .lcd-link { display: none; }
 .float-bubble .icon, .dock .icon { text-shadow: 0 1px 3px rgb(0 40 120 / .7); }
 .float-bubble { position: fixed; left: -32px; top: -32px; z-index: 20; width: 64px; height: 64px; pointer-events: none; will-change: transform; }
 .float-bubble .icon { font-size: 28px; }
-.dock { position: fixed; left: 50%; bottom: 14px; translate: -50% 0; z-index: 20; display: flex; gap: 10px; }
+/* margins rather than gap: a slot opening or closing animates its width and margins from/to 0 (script), so
+   neighbours slide over instead of jumping */
+.dock { position: fixed; left: 50%; bottom: 14px; translate: -50% 0; z-index: 20; display: flex; }
 .dock:empty { display: none; }
-.dock button { width: 44px; height: 44px; border: 0; padding: 0; animation: bob 3s ease-in-out infinite; transition: scale .3s var(--spring); }
-.dock button:nth-child(2n) { animation-delay: -1.5s; }
+.dock button { flex: none; width: 44px; height: 44px; margin: 0 5px; border: 0; padding: 0; animation: bob 3s ease-in-out infinite; transition: scale .3s var(--spring); }
 .dock button:hover { scale: 1.15; }
 .dock button:focus-visible { outline: 2px dotted #fff; outline-offset: 3px; }
-/* holds the slot while the sinking bubble is on its way */
-.dock button.arriving { opacity: 0; pointer-events: none; }
+/* holds the slot while the sinking bubble is on its way; it holds still so the bubble has a steady target,
+   and starts bobbing (from rest) once the bubble lands, which also keeps the dock's bubbles out of step */
+.dock button.arriving { opacity: 0; pointer-events: none; animation: none; }
 .dock .icon { font-size: 22px; }
 .xp-btn.x { background: linear-gradient(#f08a6e, #c4360c); }
 .xp-btn::before { content: ""; width: 7px; height: 2px; background: #fff; translate: 0 4px; }
@@ -1254,9 +1256,14 @@ if (glass && !reduced) {
   document.body.append(dock);
   const SPRING = "cubic-bezier(.2, 1.5, .35, 1)";
 
-  // Sinks from (x, y) into `slot` (an invisible dock button holding its place), speeding up as it goes,
-  // wobbling less as it settles and shrinking to dock size, then hands over to the button. The slot is
-  // re-read every frame, so the bubble still lands right if the dock changes on the way.
+  // A dock slot opens or closes by animating its width and margins, so the neighbours slide over.
+  const SLOT = [{ width: "0px", marginLeft: "0px", marginRight: "0px" }, { width: "44px", marginLeft: "5px", marginRight: "5px" }];
+  const SLIDE = { duration: 450, easing: "cubic-bezier(.3, 0, .2, 1)" };
+
+  // Sinks from (x, y) into `slot` (an invisible dock button holding its place): it sinks against water drag
+  // at its own pace, wanders on a few slow random sways, is steered toward the slot more and more as it
+  // descends, and settles in on a soft spring, shrinking to dock size on the way. The slot is re-read every
+  // frame, so the bubble still lands right while the dock shifts.
   const sinkTo = (slot, icon, x, y, done) => {
     const el = document.createElement("i");
     el.className = "float-bubble";
@@ -1265,22 +1272,44 @@ if (glass && !reduced) {
     el.style.transform = `translate(${x}px, ${y}px)`;
     document.body.append(el);
     el.animate([{ scale: 0 }, { scale: 1 }], { duration: 300, easing: SPRING });
-    const first = slot.getBoundingClientRect(), T = 900 + Math.min(900, Math.hypot(first.x - x, first.y - y));
-    const t0 = performance.now();
-    let wasAir = y < waterline();
+    const sink = rand(120, 170); // terminal sinking speed, px/s
+    const sways = Array.from({ length: 3 }, () => ({ a: rand(25, 60), f: rand(0.7, 2.4), p: rand(0, 6.3) }));
+    const t0 = performance.now(), y0 = y;
+    let vx = rand(-20, 20), vy = -30, last = t0, wasAir = y < waterline();
     const step = (now) => {
-      const s = Math.min(1, (now - t0) / T), r = slot.getBoundingClientRect();
-      const tx = r.left + r.width / 2, ty = r.top + r.height / 2;
-      const ease = s * s * (3 - 2 * s); // drift over gently
-      const sx = x + (tx - x) * ease + Math.sin((now - t0) / 240) * 8 * (1 - s), sy = y + (ty - y) * s * s; // sink faster and faster
-      el.style.transform = `translate(${sx.toFixed(1)}px, ${sy.toFixed(1)}px) scale(${(1 - s * (1 - r.width / 64)).toFixed(3)})`;
-      if (wasAir && sy > waterline()) {
-        wasAir = false;
-        if (glass) splash(sx, waterline(), 0.5);
+      const dt = Math.min(0.05, (now - last) / 1000), t = (now - t0) / 1000;
+      last = now;
+      const r = slot.getBoundingClientRect(), tx = r.left + r.width / 2, ty = r.top + r.height / 2;
+      const dist = Math.hypot(tx - x, ty - y), progress = Math.min(1, Math.max(0, (y - y0) / Math.max(1, ty - y0)));
+      // wander, fading out as the bubble gets close
+      let ax = 0;
+      for (const s of sways) ax += s.a * Math.sin(t * s.f + s.p);
+      ax *= 1 - smooth(0.6, 1, progress);
+      let ay;
+      if (dist > 70) {
+        ay = (Math.sign(ty - y) * sink - vy) * 1.5; // drag toward the sinking speed (rising if it started below)
+        const steer = smooth(0.15, 0.85, progress);
+        ax += steer * (2.5 * (tx - x) - 2 * vx);
+      } else {
+        // close: a soft spring settles it into the slot
+        ax += 7 * (tx - x) - 4.5 * vx;
+        ay = 7 * (ty - y) - 4.5 * vy;
       }
-      if (s < 1) return requestAnimationFrame(step);
-      el.remove();
-      done();
+      vx += ax * dt;
+      vy += ay * dt;
+      x += vx * dt;
+      y += vy * dt;
+      el.style.transform = `translate(${x.toFixed(1)}px, ${y.toFixed(1)}px) scale(${(1 - progress * (1 - r.width / 64)).toFixed(3)})`;
+      if (wasAir && y > waterline()) {
+        wasAir = false;
+        if (glass) splash(x, waterline(), 0.5);
+      }
+      if ((dist < 1.5 && Math.hypot(vx, vy) < 15) || t > 12) {
+        el.remove();
+        done();
+        return;
+      }
+      requestAnimationFrame(step);
     };
     requestAnimationFrame(step);
   };
@@ -1301,6 +1330,7 @@ if (glass && !reduced) {
     btn.setAttribute("aria-label", `Reopen ${title}`);
     btn.innerHTML = `<span class="icon">${icon}</span>`;
     dock.append(btn);
+    if (!reduced) btn.animate(SLOT, SLIDE);
     const arrived = () => {
       btn.classList.remove("arriving");
       if (!reduced) btn.animate([{ scale: 0.8 }, { scale: 1 }], { duration: 300, easing: SPRING });
@@ -1312,7 +1342,13 @@ if (glass && !reduced) {
       sinkTo(btn, icon, r.left + r.width / 2, r.top + r.height / 2, arrived);
     }
     btn.addEventListener("click", (e) => {
-      btn.remove();
+      btn.disabled = true;
+      if (reduced) btn.remove();
+      else {
+        // pop, then close the slot
+        btn.animate([{ scale: 1, opacity: 1 }, { scale: 1.3, opacity: 0 }], { duration: 160, fill: "forwards" });
+        btn.animate([...SLOT].reverse(), { ...SLIDE, delay: 120, fill: "forwards" }).finished.then(() => btn.remove());
+      }
       delete win.dataset.closed;
       win.classList.remove("closed");
       win.animate([{ scale: 0.1, opacity: 0 }, { scale: 1, opacity: 1 }], { duration: reduced ? 0 : 420, easing: SPRING });
