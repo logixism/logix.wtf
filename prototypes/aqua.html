@@ -203,12 +203,30 @@ html[data-activity="idle"] .lcd-link { display: none; }
 
 .xp .wmp { border-radius: 0 0 2px 2px; box-shadow: none; }
 
-.counter { display: grid; justify-items: center; gap: 2px; padding: 14px 16px 12px; text-align: center; }
-.counter p { margin: 0; font: bold 11px var(--ui); letter-spacing: .06em; text-transform: uppercase; color: #3f5f86; }
-.odo { display: flex; justify-content: center; gap: 3px; margin: 8px 0; padding: 6px; border-radius: 8px; background: #101418; box-shadow: inset 0 2px 6px #000, 0 0 0 2px #b8c4d0; }
-.odo span { position: relative; width: 22px; height: 32px; overflow: hidden; border-radius: 3px; background: #1d2a1d; }
-.odo span > b { position: absolute; inset: 0 0 auto; display: grid; font: bold 24px/32px "Courier New", monospace; color: #59ff4a; text-shadow: 0 0 6px #59ff4a; transition: translate 2.2s var(--spring); }
-.counter small { font: 11px var(--ui); color: #56708f; }
+/* hit counter: an XP message box ("Congratulations! You are visitor number") with a mechanical odometer */
+.xp-body.counter { display: grid; grid-template-columns: auto 1fr; gap: 12px; align-items: center; padding: 14px 14px 12px; }
+.mb-icon {
+  width: 34px; aspect-ratio: 1; border-radius: 50%; display: grid; place-items: center; color: #fff; font: bold italic 22px/1 Georgia, serif; text-shadow: 0 1px 1px rgb(0 0 0 / .4);
+  background: radial-gradient(circle at 50% 120%, #9fe6ff, transparent 55%), radial-gradient(circle at 50% 30%, #6db7ff, #0b4cc0 75%);
+  box-shadow: inset 0 1px 1px rgb(255 255 255 / .8), 0 0 0 1px #0a3c96, 0 2px 4px rgb(0 30 90 / .35);
+}
+.counter p { margin: 0; font: 12px/1.4 var(--ui); }
+.counter p b { display: block; }
+.odo {
+  grid-column: 1 / -1; justify-self: center; display: flex; gap: 2px; padding: 5px; border-radius: 6px;
+  background: linear-gradient(#f4f6f9, #aab4c2 50%, #8c97a8 51%, #dfe4ea); box-shadow: inset 0 1px 0 #fff, 0 0 0 1px #5a6577, 0 2px 4px rgb(0 0 0 / .25);
+}
+.drum { position: relative; width: 22px; height: 34px; overflow: hidden; border-radius: 2px; background: #141414; box-shadow: inset 0 0 0 1px #000; }
+.drum:last-child { background: #8a1010; }
+.drum::after { content: ""; position: absolute; inset: 0; pointer-events: none; background: linear-gradient(rgb(0 0 0 / .8), transparent 30%, rgb(255 255 255 / .14) 48%, transparent 62%, rgb(0 0 0 / .8)); }
+.drum b { position: absolute; inset: 0 0 auto; display: grid; text-align: center; font: bold 24px/34px "Courier New", monospace; color: #f4f4f4; transition: translate 2.4s var(--spring); }
+.counter .ok {
+  grid-column: 1 / -1; justify-self: center; min-width: 75px; padding: 3px 12px; border: 1px solid #003c74; border-radius: 3px; cursor: pointer;
+  font: 12px var(--ui); color: #000; background: linear-gradient(#fff, #ece9d8 85%, #d6d0c0); box-shadow: inset 0 -1px 0 #c9c3b3;
+}
+.counter .ok:hover { box-shadow: inset 0 2px 0 #ffd88a, inset 0 -2px 0 #f9b347, inset 2px 0 0 #fbc764, inset -2px 0 0 #fbc764; }
+.counter .ok:active { background: linear-gradient(#e3e0d2, #f4f2ea); }
+.counter .ok:focus-visible { outline: 1px dotted #000; outline-offset: -4px; }
 
 /* ---------- underwater desktop: every block is a window ---------- */
 .desktop { display: grid; grid-template-columns: repeat(12, minmax(0, 1fr)); gap: 3.5rem 1.5rem; align-items: start; }
@@ -364,11 +382,12 @@ html[data-activity="idle"] .lcd-link { display: none; }
     </article>
 
     <article class="xp w-counter reveal" style="--delay:.15s">
-      <div class="xp-title"><span class="icon">visibility</span><span class="t">Hit Counter</span><span class="xp-btn x"></span></div>
+      <div class="xp-title"><span class="icon">emoji_events</span><span class="t">logix.wtf</span><span class="xp-btn x"></span></div>
       <div class="xp-body counter">
-        <p>you are visitor number</p>
+        <span class="mb-icon" aria-hidden="true">i</span>
+        <p><b>Congratulations!</b>You are visitor number:</p>
         <div class="odo" data-odo="12481" aria-label="12,481 page views"></div>
-        <small>thanks for swimming by ♥</small>
+        <button class="ok" type="button">OK</button>
       </div>
     </article>
 
@@ -448,13 +467,21 @@ const syncPlay = () => {
 syncPlay();
 new MutationObserver(syncPlay).observe(document.documentElement, { attributes: true, attributeFilter: ["data-activity"] });
 
-// odometer
+// odometer: one drum per digit; OK spins it again
 const odo = document.querySelector("[data-odo]");
 const digits = odo.dataset.odo.padStart(7, "0");
 const cols = [...digits].map(() => {
   const s = document.createElement("span"); const b = document.createElement("b");
-  b.innerHTML = "0123456789".split("").map((d) => `<span>${d}</span>`).join("");
+  s.className = "drum";
+  b.innerHTML = "0123456789".split("").map((d) => `<i>${d}</i>`).join("");
   s.append(b); odo.append(s); return b;
+});
+const roll = () => cols.forEach((b, i) => setTimeout(() => { b.style.translate = `0 ${-Number(digits[i]) * 10}%`; }, i * 90));
+document.querySelector(".counter .ok").addEventListener("click", () => {
+  for (const b of cols) { b.style.transition = "none"; b.style.translate = "0 0"; }
+  odo.offsetWidth;
+  for (const b of cols) b.style.transition = "";
+  roll();
 });
 
 // scroll reveal
@@ -463,7 +490,7 @@ const io = new IntersectionObserver((entries) => {
     if (!e.isIntersecting) continue;
     e.target.classList.add("in");
     io.unobserve(e.target);
-    if (e.target.classList.contains("w-counter")) cols.forEach((b, i) => setTimeout(() => { b.style.translate = `0 ${-Number(digits[i]) * 32}px`; }, i * 90));
+    if (e.target.classList.contains("w-counter")) roll();
   }
 }, { threshold: 0.15 });
 document.querySelectorAll(".reveal").forEach((el) => io.observe(el));
