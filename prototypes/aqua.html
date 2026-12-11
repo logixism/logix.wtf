@@ -22,7 +22,8 @@ html {
   cursor: url("assets/cursor/arrow.png") 4 3, default;
   cursor: image-set(url("assets/cursor/arrow.png") 1x, url("assets/cursor/arrow@2x.png") 2x) 4 3, default;
 }
-a, button, .counter .ok {
+/* html.over-sky: the pointer is on the sun or moon, which toggles day and night (script) */
+a, button, .counter .ok, html.over-sky {
   cursor: url("assets/cursor/link.png") 11 2, pointer;
   cursor: image-set(url("assets/cursor/link.png") 1x, url("assets/cursor/link@2x.png") 2x) 11 2, pointer;
 }
@@ -614,6 +615,7 @@ if (!reduced) {
 // ---------- background: Bliss sky, glossy hills, waterline, aquarium ----------
 const scene = /* glsl */ `
 uniform float u_progress;
+uniform float u_night; // 0 = day, 1 = night; the script eases it when the sun or moon is clicked
 
 float hillY(float x, float k, float V){
   float base = V*(.5 + k*.1);
@@ -627,29 +629,47 @@ vec3 scene(vec2 p){
   float WL = V*.86 + sin(w.x*.006 + t*.7)*5. + sin(w.x*.017 - t*1.1)*2.5;
   vec3 col;
   float md = length(p - u_mouse);
+  // day -> night: the sun sets behind the hills through a dusk glow, then the moon rises in its place
+  // (positions mirrored by skyBody() in the script, which makes them clickable)
+  float N = u_night;
+  float dusk = exp(-pow((N - .5) / .2, 2.));
+  float dark = smoothstep(.3, .85, N);
   if (w.y < WL) {
     float sy = w.y / (V*.86);
     col = mix(vec3(.02,.22,.78), vec3(.16,.56,1.), smoothstep(0., .5, sy));
     col = mix(col, vec3(.62,.89,1.), smoothstep(.45, 1., sy));
+    col = mix(col, mix(vec3(.42,.3,.75), vec3(1.,.55,.32), smoothstep(.2, 1., sy)), dusk*.75);
+    col = mix(col, mix(vec3(.01,.03,.13), vec3(.1,.13,.36), sy), dark);
+    // light streaks; at night they turn into aurora
     for (int i = 0; i < 4; i++) {
       float fi = float(i);
       float yc = V*(.14 + .09*fi) + sin(w.x*(.0017 + .0005*fi) + fi*2. + t*.06)*V*.12 + (w.x - u_res.x*.5)*(.08 - fi*.05);
       float d = abs(w.y - yc);
       float along = smoothstep(-.4, .6, sin(w.x*.0013 + fi*1.4 + t*.03));
-      col += vec3(.85,.96,1.) * (exp(-d/(22. + fi*10.))*.14 + exp(-d/(1.8 + fi))*.3) * along;
+      vec3 lc = mix(vec3(.85,.96,1.), mod(fi, 2.) < .5 ? vec3(.3,1.,.65) : vec3(.65,.45,1.), dark);
+      col += lc * (exp(-d/(22. + fi*10.))*.14 + exp(-d/(1.8 + fi))*.3) * along * (1. + dark*.4);
     }
-    vec2 sun = vec2(u_res.x*.84, V*.1);
-    float sd = length(w - sun);
-    col += vec3(1.,.97,.86) * (exp(-sd/34.)*1.1 + exp(-sd/220.)*.35);
-    col += vec3(1.,.98,.9) * pow(rays(w, sun, t*.5, 9.), 2.) * exp(-sd/700.) * .45;
+    vec2 sun = vec2(u_res.x*.84, V*(.1 + .55*smoothstep(0., .55, N)));
+    float sd = length(w - sun), sunVis = 1. - smoothstep(.5, .62, N);
+    vec3 sunCol = mix(vec3(1.,.97,.86), vec3(1.,.62,.32), dusk);
+    col += sunCol * (exp(-sd/34.)*1.1 + exp(-sd/220.)*.35) * sunVis;
+    col += sunCol * pow(rays(w, sun, t*.5, 9.), 2.) * exp(-sd/700.) * .45 * sunVis;
+    vec2 moon = vec2(u_res.x*.84, V*(.65 - .53*smoothstep(.45, 1., N)));
+    float mdist = length(w - moon), moonVis = smoothstep(.55, .8, N);
+    float maria = fbm((w - moon) * .12) * .25;
+    col = mix(col, vec3(.93,.95,1.) - maria, smoothstep(17., 15., mdist) * moonVis);
+    col += vec3(.7,.8,1.) * (exp(-mdist/60.)*.35 + exp(-mdist/260.)*.12) * moonVis;
     float cl = fbm(vec2(w.x*.0035 + t*.012, w.y*.009));
-    col = mix(col, vec3(1.), smoothstep(.55, .8, cl) * smoothstep(V*.2, V*.42, w.y) * (1. - smoothstep(V*.42, V*.58, w.y)) * .85);
+    vec3 cloudCol = mix(mix(vec3(1.), vec3(1.,.75,.7), dusk*.6), vec3(.3,.34,.55), dark);
+    col = mix(col, cloudCol, smoothstep(.55, .8, cl) * smoothstep(V*.2, V*.42, w.y) * (1. - smoothstep(V*.42, V*.58, w.y)) * .85 * (1. - dark*.45));
+    // twinkling stars: a few by day, a sky full by night
     vec2 g = w / 58.; vec2 id = floor(g); vec2 f = (fract(g) - .5) * 58.;
     float r = hash21(id);
-    if (r > .93 && w.y < V*.5) {
+    if (r > mix(.93, .72, dark) && w.y < V*mix(.5, .62, dark)) {
       vec2 o = (hash22(id*1.3) - .5) * 30.; vec2 d = f - o;
       float st = exp(-abs(d.x)*1.1)*exp(-abs(d.y)*.13) + exp(-abs(d.y)*1.1)*exp(-abs(d.x)*.13) + exp(-length(d)*.35);
-      col += vec3(1.,.98,.88) * st * pow(.5 + .5*sin(t*(1. + r*3.) + r*60.), 4.) * .8;
+      float tw = .5 + .5*sin(t*(1. + r*3.) + r*60.);
+      col += vec3(1.,.98,.88) * st * mix(pow(tw, 4.)*.8, (.35 + .65*tw)*.9, dark);
     }
     for (int i = 0; i < 3; i++) {
       float k = float(i);
@@ -662,6 +682,8 @@ vec3 scene(vec2 p){
         hc *= .96 + .04*sin(w.x*.05 + d*.09);
         hc += vec3(.75,1.,.55) * exp(-max(d, 0.)/2.5) * .45;
         hc = mix(hc, vec3(.56,.8,1.), (2. - k)*.2);
+        hc = mix(hc, hc*vec3(1.05,.78,.68), dusk*.5);
+        hc = mix(hc, hc*vec3(.2,.28,.5) + vec3(0.,.02,.06), dark);
         col = mix(col, hc, smoothstep(-1., 1., d));
       }
     }
@@ -672,26 +694,28 @@ vec3 scene(vec2 p){
     float dep = w.y - WL;
     col = mix(vec3(.18,.82,1.), vec3(.0,.44,.9), smoothstep(0., V*.35, dep));
     col = mix(col, vec3(.0,.17,.52), smoothstep(V*.3, V*1., dep));
-    col += vec3(.75,1.,1.) * caustic(w/360., t*.35) * exp(-dep/(V*.45)) * .22;
-    col += vec3(.8,1.,1.) * pow(rays(w, vec2(u_res.x*.62, WL - V*.6), t, 10.), 2.) * exp(-dep/(V*.7)) * .5;
+    col += vec3(.75,1.,1.) * caustic(w/360., t*.35) * exp(-dep/(V*.45)) * .22 * (1. - dark*.8);
+    col += vec3(.8,1.,1.) * pow(rays(w, vec2(u_res.x*.62, WL - V*.6), t, 10.), 2.) * exp(-dep/(V*.7)) * .5 * (1. - dark*.8);
     float floorY = V*1.84 + sin(w.x*.008)*14. + sin(w.x*.03)*4.;
     if (w.y > floorY) {
       vec3 sand = mix(vec3(.95,.88,.62), vec3(.7,.86,.8), .3 + .2*sin(w.x*.05 + fbm(w*.01)*6.));
       sand += vec3(.9,1.,.9) * caustic(w/220., t*.45) * .5;
       col = mix(col, mix(sand, col, .45), smoothstep(0., 2., w.y - floorY));
     }
+    col = mix(col, col*vec3(.16,.26,.52), dark*.85);
     vec2 B = bubbles(w, t, 140., .35, .3, .06, .18, 2.) + bubbles(w + vec2(37., 0.), t, 64., .6, .24, .05, .18, 8.) * .8 + bubbles(w, t, 30., .9, .12, .06, .2, 14.) * .5;
     col += vec3(.85,1.,1.)*B.x*.55 + vec3(1.)*B.y;
+    // drifting specks; glowing plankton by night
     vec2 mq = w/9. + vec2(0., t*.6);
-    col += step(.996, hash21(floor(mq))) * smoothstep(.5, .1, length(fract(mq) - .5)) * .3;
+    col += mix(vec3(1.), vec3(.4,1.,.9), dark) * step(.996, hash21(floor(mq))) * smoothstep(.5, .1, length(fract(mq) - .5)) * (.3 + dark*.9);
     float lit = dot(rg, vec2(-.45, -.9));
     col += vec3(.85,1.,1.) * clamp(lit*1.2, 0., .18) - vec3(.0,.03,.05) * clamp(-lit*1.2, 0., .12);
   }
-  float lineD = w.y - WL;
-  col += vec3(1.) * smoothstep(3., 0., abs(lineD)) * .75;
-  col += vec3(.9,1.,1.) * smoothstep(14., 0., lineD) * step(0., lineD) * (.25 + .25*vnoise(vec2(w.x*.08, t*2.)));
+  float lineD = w.y - WL, lineK = 1. - dark*.6;
+  col += vec3(1.) * smoothstep(3., 0., abs(lineD)) * .75 * lineK;
+  col += vec3(.9,1.,1.) * smoothstep(14., 0., lineD) * step(0., lineD) * (.25 + .25*vnoise(vec2(w.x*.08, t*2.))) * lineK;
   float froth = step(.82, vnoise(vec2(w.x*.12 + t*.8, lineD*.3))) * smoothstep(8., 0., abs(lineD + 2.));
-  col += froth * .5;
+  col += froth * .5 * lineK;
   // bubble clouds rise only in the water and vanish at the surface
   vec2 bb = bursts(p) * step(0., lineD);
   col += vec3(.85,1.,1.)*bb.x*.6 + vec3(1.)*bb.y;
@@ -703,6 +727,29 @@ const progress = () => scrollY / Math.max(1, document.documentElement.scrollHeig
 const camera = () => progress() * innerHeight * 0.95;
 const waterline = () => innerHeight * 0.86 - camera();
 const rand = (a, b) => a + Math.random() * (b - a);
+const smooth = (a, b, x) => { const k = Math.min(1, Math.max(0, (x - a) / (b - a))); return k * k * (3 - 2 * k); };
+
+// ---------- day and night ----------
+// Clicking the sun sets it and brings the night (moon, stars, aurora, glowing plankton); clicking the moon
+// brings the day back. `night` eases toward its target and drives the shader's u_night.
+let night = 0, nightTarget = 0, nightClock = performance.now();
+const nightLevel = () => {
+  const now = performance.now(), step = (now - nightClock) / 3500;
+  nightClock = now;
+  night = nightTarget > night ? Math.min(nightTarget, night + step) : Math.max(nightTarget, night - step);
+  return night;
+};
+// the sun or moon, whichever is up, in screen px (mirrors the sun / moon positions in the shader)
+const skyBody = () => {
+  const V = innerHeight, x = innerWidth * 0.84, cam = camera();
+  return night < 0.5
+    ? { x, y: V * (0.1 + 0.55 * smooth(0, 0.55, night)) - cam }
+    : { x, y: V * (0.65 - 0.53 * smooth(0.45, 1, night)) - cam };
+};
+const onSkyBody = (x, y) => { const b = skyBody(); return Math.hypot(x - b.x, y - b.y) < 48 && y < waterline(); };
+addEventListener("pointermove", (e) => {
+  document.documentElement.classList.toggle("over-sky", e.target.closest("a, button, .xp") === null && onSkyBody(e.clientX, e.clientY));
+}, { passive: true });
 
 // ---------- fish ----------
 // Kenney fish sprites (CC0, see assets/fish/CREDITS.md), drawn into the scene's sprite layer so they are
@@ -760,6 +807,7 @@ const dropFood = (x, y, air, vx = 0, vy = 0) => {
 };
 addEventListener("pointerdown", (e) => {
   if (e.button !== 0 || e.target.closest("a, button, .xp")) return;
+  if (onSkyBody(e.clientX, e.clientY)) { nightTarget = nightTarget ? 0 : 1; return; }
   if (e.clientY > waterline()) dropFood(e.clientX, e.clientY, false);
   else for (let i = 0; i < 3; i++) dropFood(e.clientX + rand(-6, 6), e.clientY, true, rand(-50, 50), rand(-160, -40));
 });
@@ -868,6 +916,14 @@ const drawFish = (ctx) => {
     if (Math.abs(f.vx) > 12) f.face = Math.sign(f.vx);
     const pitch = Math.max(-0.6, Math.min(0.6, Math.atan2(f.vy, Math.abs(f.vx) + 1)));
     f.beat += (dt * Math.PI * (1 + Math.abs(sp - Math.abs(pathV)) / 120)) / f.wig;
+    if (night > 0.05) {
+      // bioluminescence: a soft glow behind each fish at night
+      const glow = ctx.createRadialGradient(f.x, f.y - cam, 0, f.x, f.y - cam, f.w * 0.9);
+      glow.addColorStop(0, `rgb(120 255 230 / ${(0.45 * smooth(0.3, 0.85, night)).toFixed(3)})`);
+      glow.addColorStop(1, "rgb(120 255 230 / 0)");
+      ctx.fillStyle = glow;
+      ctx.fillRect(f.x - f.w, f.y - cam - f.w, f.w * 2, f.w * 2);
+    }
     drawSprite(ctx, f.img, f.x, f.y - cam, f.w, f.face, pitch, Math.sin(f.beat) * WIGGLE, f.alpha ?? 1);
   }
 
@@ -914,7 +970,7 @@ const drawFish = (ctx) => {
 const glass = createAquaGlass({
   canvas: document.getElementById("gl"),
   scene,
-  uniforms: { u_progress: progress },
+  uniforms: { u_progress: progress, u_night: nightLevel },
   sprites: drawFish,
   // 3 css px scene pixels, ordered-dithered to 8 levels per channel
   dither: { size: 3, levels: 8 },
