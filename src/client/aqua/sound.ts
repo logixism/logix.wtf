@@ -29,6 +29,7 @@ export type SwishOptions = { x?: number | null; gain?: number; bus?: Bus; from?:
 export type ChimeOptions = { x?: number | null; gain?: number; gap?: number; bus?: Bus; wet?: number; decay?: number; delay?: number };
 export type PadOptions = { gain?: number; attack?: number; hold?: number; release?: number; bus?: Bus; wet?: number; cutoff?: number };
 export type DroneOptions = { from: number; to: number; dur: number; gain?: number; f?: number; bus?: Bus };
+export type HornOptions = { x?: number | null; gain?: number; blasts?: number; bus?: Bus };
 export type Sound = {
   play(name: string, options?: PlayOptions): void;
   bubble(options?: BubbleOptions): void;
@@ -38,6 +39,7 @@ export type Sound = {
   pad(notes: number[], options?: PadOptions): void;
   // a sound that goes on until it's done or stopped: null when it can't play (sound not started, muted)
   drone(options: DroneOptions): { stop(): void } | null;
+  horn(options?: HornOptions): void;
   bed(name: string, level: number): void;
   filter(bus: Bus, hz: number): void;
   send(bus: Bus, amount: number): void;
@@ -345,6 +347,46 @@ export function createSound({ base, shots, later = {}, beds, volume = 1, level: 
     };
   };
 
+  // A tugboat's horn from x (screen px): `blasts` toots, the last one long, of a low and slightly sour chord
+  // (two detuned saws a note through a low-pass that opens as each toot swells, each scooping up into pitch).
+  const horn = ({ x = null, gain = 0.05, blasts = 2, bus = "air" }: HornOptions = {}) => {
+    const ctx = live();
+    if (!ctx || voices >= VOICES) return;
+    const t0 = ctx.currentTime + 0.02, lp = ctx.createBiquadFilter(), g = ctx.createGain(), starts: number[] = [];
+    lp.type = "lowpass"; lp.Q.value = 1.5;
+    g.gain.value = 0;
+    route(lp.connect(g), x, bus, 0.45);
+    let t = t0;
+    for (let i = 0; i < blasts; i++) {
+      const len = i === blasts - 1 ? 0.75 : 0.28;
+      starts.push(t);
+      g.gain.setValueAtTime(0, t);
+      g.gain.linearRampToValueAtTime(gain, t + 0.05);
+      g.gain.setValueAtTime(gain, t + len - 0.1);
+      g.gain.linearRampToValueAtTime(0, t + len);
+      lp.frequency.setValueAtTime(250, t);
+      lp.frequency.exponentialRampToValueAtTime(1000, t + 0.1);
+      lp.frequency.setValueAtTime(1000, t + len - 0.1);
+      lp.frequency.exponentialRampToValueAtTime(350, t + len);
+      t += len + 0.14;
+    }
+    const saws: OscillatorNode[] = [];
+    for (const f of [146.8, 185]) for (const cents of [-8, 8]) {
+      const o = ctx.createOscillator();
+      o.type = "sawtooth";
+      o.detune.value = cents;
+      for (const s of starts) {
+        o.frequency.setValueAtTime(f * 0.94, s);
+        o.frequency.exponentialRampToValueAtTime(f, s + 0.08);
+      }
+      o.connect(lp);
+      o.start(t0);
+      o.stop(t);
+      saws.push(o);
+    }
+    done(saws[0], ...saws.slice(1), lp, g);
+  };
+
   // Beds loop seamlessly by overlapping copies with equal-power crossfades, each starting at a random point
   // so the loop never repeats the same way. Both only run once the context exists and the bed has loaded.
   const XF = 4, CURVE = 64;
@@ -376,7 +418,7 @@ export function createSound({ base, shots, later = {}, beds, volume = 1, level: 
 
   const ramp = (param: AudioParam, value: number, tau: number) => param.setTargetAtTime(value, ctx!.currentTime, tau);
   return {
-    play, bubble, grains, swish, chime, pad, drone,
+    play, bubble, grains, swish, chime, pad, drone, horn,
     // a bed's level, 0..1 (eased)
     bed(name, level) {
       const b = bedState[name];

@@ -60,8 +60,13 @@ a, button, .counter .ok, .vol-pop input, .cheat input, .cheat select {
 }
 /* What a click on the scene would do there, set by script as html[data-cursor] (see "cursor" in page.ts):
    plant on the sand, switch day and night on the sun or moon, wish on a shooting star, bubbles in the water,
-   food from the jar in the sky (tilted; the hotspot is its mouth). With a mouse and motion allowed the page
-   draws the cursor itself instead (.cursor below), so it can change smoothly. */
+   food from the jar in the sky (tilted; the hotspot is its mouth), the hand on the boat (its horn). With a
+   mouse and motion allowed the page draws the cursor itself instead (.cursor below), so it can change
+   smoothly. */
+html[data-cursor="link"] {
+  cursor: url("/assets/cursor/link.png") 11 1, pointer;
+  cursor: image-set(url("/assets/cursor/link.png") 1x, url("/assets/cursor/link@2x.png") 2x) 11 1, pointer;
+}
 html[data-cursor="shovel"] {
   cursor: url("/assets/cursor/shovel.png") 5 27, pointer;
   cursor: image-set(url("/assets/cursor/shovel.png") 1x, url("/assets/cursor/shovel@2x.png") 2x) 5 27, pointer;

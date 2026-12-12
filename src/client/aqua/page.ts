@@ -1014,8 +1014,9 @@ const PUFFS = [visitorImg("puff-small"), visitorImg("puff-large")];
 // a crossing: from x0 (screen px) at t0 (sea clock ms), going dir (±1) at speed (px/s) at world height y,
 // bobbing on phase ph; w its width (px). hum is its drone while that plays; puffAt when the next puff comes.
 interface Plane { color: string; x0: number; t0: number; dir: number; speed: number; y: number; w: number; ph: number; hum: { stop(): void } | null; puffAt: number }
-// a puff of smoke (world px) let out at t0 (sea clock ms), drifting back at vx (px/s)
-interface Puff { x: number; y: number; t0: number; big: boolean; vx: number }
+// a puff of smoke (world px) let out at t0 (sea clock ms), drifting back at vx (px/s) and rising `rise` px
+// over its life (the plane's and the boat's)
+interface Puff { x: number; y: number; t0: number; big: boolean; vx: number; rise: number }
 let plane: Plane | null = null;
 const puffs: Puff[] = [];
 // the plane is drawn PLANE_W wide and stretched out from the chunky sprite to PLANE_ASPECT (height / width),
@@ -1045,7 +1046,7 @@ const drawPlane = (ctx: CanvasRenderingContext2D, now: number, cam: number, V: n
     if (!img.naturalWidth) continue;
     const h = (w * img.naturalHeight) / img.naturalWidth;
     ctx.globalAlpha = 0.85 * (1 - a);
-    ctx.drawImage(img, q.x + q.vx * a * (PUFF_MS / 1000) - w / 2, q.y - 6 * a - cam - h / 2, w, h);
+    ctx.drawImage(img, q.x + q.vx * a * (PUFF_MS / 1000) - w / 2, q.y - q.rise * a - cam - h / 2, w, h);
   }
   ctx.globalAlpha = 1;
   const p = plane;
@@ -1066,7 +1067,7 @@ const drawPlane = (ctx: CanvasRenderingContext2D, now: number, cam: number, V: n
   }
   if (now > p.puffAt) {
     p.puffAt = now + rand(180, 320);
-    puffs.push({ x: x - p.dir * p.w * 0.55, y: y + p.w * 0.05, t0: now, big: Math.random() < 0.35, vx: -p.dir * rand(4, 12) });
+    puffs.push({ x: x - p.dir * p.w * 0.55, y: y + p.w * 0.05, t0: now, big: Math.random() < 0.35, vx: -p.dir * rand(4, 12), rise: 6 });
   }
   const img = PLANES[p.color][((now / 50) | 0) % 3];
   if (!img.naturalWidth) return;
@@ -1077,6 +1078,136 @@ const drawPlane = (ctx: CanvasRenderingContext2D, now: number, cam: number, V: n
   ctx.rotate(pitch);
   ctx.drawImage(img, -p.w / 2, -h / 2, p.w, h);
   ctx.restore();
+};
+
+// ---------- boat ----------
+// Every few minutes a little tugboat chugs across the sea's surface. It rides the swell where it is (rising
+// and falling with surfaceAt, and rolling with the waves' slope on a spring), sits low enough that its keel
+// shows only faintly through the water, and leaves a wake in the ripple field. By day smoke puffs from its
+// funnel; by night it runs moonlit, its portholes lit and a lantern at the masthead (the day and night sprites
+// crossfade with the dusk). It toots as it comes in, and a click sounds its horn and rocks it. Not in a storm;
+// none with reduced motion. ?boat sends one every few seconds. Game Developer Studio's "2d boat" (see
+// /assets/visitors/CREDITS.md): the sprites face left, the night ones darkened with the windows lit.
+const BOAT_COLORS = ["yellow", "red", "blue", "green"];
+// [day, night] per colour, loaded the first time a boat of that colour sets off rather than with the page
+const BOATS: Record<string, [HTMLImageElement, HTMLImageElement]> = {};
+const boatImgs = (color: string) => (BOATS[color] ??= [visitorImg(`boat-${color}-day`), visitorImg(`boat-${color}-night`)]);
+// a crossing: from x0 (screen px) at t0 (sea clock ms), going dir (±1) at speed (px/s); w its width (px);
+// roll its tilt (rad) and spin how fast that's changing; greeted once it has tooted coming in; hornAt when
+// its horn last sounded, wakeAt and puffAt when the next wake ripple and puff of smoke come
+interface Boat { color: string; x0: number; t0: number; dir: number; speed: number; w: number; roll: number; spin: number; greeted: boolean; hornAt: number; wakeAt: number; puffAt: number }
+let boat: Boat | null = null;
+// the sprites' shape (height / width), and where on them (fractions of width and height, facing left) the
+// waterline runs, the funnel's mouth, the masthead lantern and the six portholes are
+const BOAT_W = 140, BOAT_ASPECT = 215 / 260, BOAT_SINK = 0.76;
+const BOAT_FUNNEL: Point = [0.23, 0.14], BOAT_MAST: Point = [0.75, 0.015];
+const BOAT_GLASS: Point[] = [[0.667, 0.613], [0.736, 0.613], [0.226, 0.369], [0.276, 0.368], [0.358, 0.705], [0.245, 0.686]];
+const manyBoats = new URLSearchParams(location.search).has("boat");
+let nextBoat = seaNow() + (manyBoats ? 1000 : rand(30000, 90000));
+const boatX = (b: Boat, now: number) => b.x0 + b.dir * b.speed * ((now - b.t0) / 1000);
+// the surface under the boat (world y): the average over its hull, so it heaves rather than jitters
+const boatSurface = (b: Boat, x: number) => (surfaceAt(x - b.w * 0.3) + surfaceAt(x) + surfaceAt(x + b.w * 0.3)) / 3;
+// whether (x, y) (screen px) is on the boat
+const boatHit = (x: number, y: number) => {
+  const b = boat;
+  if (!b) return false;
+  const bx = boatX(b, seaNow()), sy = boatSurface(b, bx) - camera(), h = b.w * BOAT_ASPECT;
+  return Math.abs(x - bx) < b.w * 0.45 && y > sy - h * BOAT_SINK && y < sy + h * 0.1;
+};
+// a click on the boat: its horn (no more than about once a second) and a rock
+const tootAt = (x: number, y: number) => {
+  if (!boatHit(x, y)) return false;
+  const b = boat!, now = seaNow();
+  if (now - b.hornAt > 900) {
+    b.hornAt = now;
+    sound?.horn({ x });
+  }
+  b.spin += (Math.random() < 0.5 ? -1 : 1) * 1.4;
+  return true;
+};
+// a lantern or a lit porthole's light: layered discs, outside in ([radius px, alpha]), in a warm white
+const boatLight = (ctx: CanvasRenderingContext2D, x: number, y: number, rings: [number, number][], e: number) => {
+  for (const [r, a] of rings) {
+    ctx.fillStyle = `rgb(255 222 150 / ${(a * e).toFixed(3)})`;
+    ctx.beginPath();
+    ctx.arc(x, y, r, 0, Math.PI * 2);
+    ctx.fill();
+  }
+};
+const drawBoat = (ctx: CanvasRenderingContext2D, now: number, dt: number, cam: number, V: number, W: number) => {
+  if (!boat && now > nextBoat) {
+    nextBoat = now + (manyBoats ? rand(6000, 10000) : often(rand(120000, 240000), cfg.boats));
+    if (!reduced && (manyBoats || cfg.boats) && weather.level < 0.6) {
+      const dir = Math.random() < 0.5 ? 1 : -1, w = BOAT_W * rand(0.9, 1.1), color = pick(BOAT_COLORS);
+      boatImgs(color);
+      boat = { color, x0: dir > 0 ? -w : W + w, t0: now, dir, speed: rand(22, 34), w, roll: 0, spin: 0, greeted: false, hornAt: 0, wakeAt: now, puffAt: now };
+    }
+  }
+  const b = boat;
+  if (!b) return;
+  const x = boatX(b, now);
+  if (b.dir > 0 ? x - b.w > W : x + b.w < 0) {
+    boat = null;
+    return;
+  }
+  const [day, dark] = BOATS[b.color], h = b.w * BOAT_ASPECT;
+  const sy = boatSurface(b, x) - cam;
+  // rolling toward the waves' slope under it, sprung so it rocks a little past and back
+  const slope = Math.atan2(surfaceAt(x + b.w * 0.35) - surfaceAt(x - b.w * 0.35), b.w * 0.7);
+  b.spin += ((slope - b.roll) * 28 - b.spin * 4) * dt;
+  b.roll += b.spin * dt;
+  if (sy < -h || sy > V + h || !day.naturalWidth) return;
+  // a point on the sprite (fractions, as it faces left) on screen
+  const at = ([fx, fy]: Point): Point => {
+    const lx = -b.dir * (fx - 0.5) * b.w, ly = (fy - BOAT_SINK) * h, c = Math.cos(b.roll), s = Math.sin(b.roll);
+    return [x + lx * c - ly * s, sy + lx * s + ly * c];
+  };
+  if (!b.greeted && x > W * 0.15 && x < W * 0.85) {
+    b.greeted = true;
+    sound?.horn({ x, gain: 0.025, blasts: 1 });
+  }
+  // the wake: little ripples off the bow and stern
+  if (now > b.wakeAt) {
+    b.wakeAt = now + 140;
+    glass!.ripple(x - b.dir * b.w * 0.4, sy + 6, 0.14);
+    glass!.ripple(x + b.dir * b.w * 0.42, sy + 6, 0.08);
+  }
+  const n = smooth(0.3, 0.8, night);
+  if (n < 0.4 && now > b.puffAt) {
+    b.puffAt = now + rand(380, 650);
+    const [fx, fy] = at(BOAT_FUNNEL);
+    puffs.push({ x: fx, y: fy - 4 + cam, t0: now, big: Math.random() < 0.3, vx: -b.dir * rand(6, 14), rise: 24 });
+  }
+  ctx.save();
+  ctx.translate(x, sy);
+  ctx.rotate(b.roll);
+  ctx.scale(-b.dir, 1);
+  // above the waterline in full; below it faint, as if seen through the water
+  for (const under of [false, true]) {
+    ctx.save();
+    ctx.beginPath();
+    if (under) ctx.rect(-b.w, 0, b.w * 2, h);
+    else ctx.rect(-b.w, -h * 2, b.w * 2, h * 2);
+    ctx.clip();
+    const alpha = under ? 0.3 : 1;
+    ctx.globalAlpha = alpha;
+    ctx.drawImage(day, -b.w / 2, -h * BOAT_SINK, b.w, h);
+    if (n > 0.01 && dark.naturalWidth) {
+      ctx.globalAlpha = alpha * n;
+      ctx.drawImage(dark, -b.w / 2, -h * BOAT_SINK, b.w, h);
+    }
+    ctx.restore();
+  }
+  ctx.restore();
+  // at night the portholes glow and the masthead lantern flickers
+  if (n > 0.01) {
+    for (const g of BOAT_GLASS) {
+      const [gx, gy] = at(g);
+      boatLight(ctx, gx, gy, [[b.w * 0.07, 0.22]], n);
+    }
+    const [mx, my] = at(BOAT_MAST);
+    boatLight(ctx, mx, my, [[b.w * 0.14, 0.16], [b.w * 0.06, 0.4], [2.5, 1]], n * (0.9 + 0.1 * Math.sin(now / 130)));
+  }
 };
 
 // the shooting star whose recent path (its tail and the last WISH_GRACE s) passes within 34 px of (x, y), as
@@ -1142,6 +1273,7 @@ const DRAWN: Record<string, { img: string; hx: number; hy: number; tilt?: [numbe
 const LINKISH = "a, button, .counter .ok, .vol-pop input, .cheat input, .cheat select";
 const sceneCursor = (x: number, y: number) =>
   meteorNear(x, y) >= 0 ? "wish"
+  : boatHit(x, y) ? "link"
   : onSkyBody(x, y) ? "time"
   : y + camera() > floorAt(x) - 6 ? "shovel"
   : y > waterline() ? "water"
@@ -1219,7 +1351,7 @@ const sceneCursor = (x: number, y: number) =>
 window.addEventListener("pointerdown", (e) => {
   if (e.button !== 0 || targetOf(e).closest("a, button, .xp")) return;
   const x = e.clientX;
-  if (wishAt(x, e.clientY)) return;
+  if (wishAt(x, e.clientY) || tootAt(x, e.clientY)) return;
   if (onSkyBody(x, e.clientY)) {
     flipped = { night: nightTarget() >= 0.5 ? 0 : 1, clockNight: clockNight() >= 0.5 };
     if (flipped.night) {
@@ -1811,6 +1943,7 @@ const drawFish = (ctx: CanvasRenderingContext2D) => {
   drawMeteors(ctx, now, cam, V, W);
   drawFireflies(ctx, now, dt, cam, V, W);
   drawPlane(ctx, now, cam, V, W);
+  drawBoat(ctx, now, dt, cam, V, W);
 
   for (let i = pellets.length - 1; i >= 0; i--) {
     const p = pellets[i];
