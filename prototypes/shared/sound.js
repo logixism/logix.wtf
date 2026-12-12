@@ -10,15 +10,17 @@
 //
 // Browsers only allow audio after a user gesture, so the AudioContext is created on the first click, tap or
 // key press. The one-shots are fetched and decoded before that, on an OfflineAudioContext (which needs no
-// gesture), so the very first click already makes a sound. Beds load after that first gesture.
+// gesture), so the very first click already makes a sound. Beds, and the one-shots in `later` (rare, heavy
+// sounds no one needs right away), load after that first gesture.
 //
 //   shots: { name: variants }  -> files `${name}.mp3`, or `${name}-1.mp3`..`${name}-n.mp3` with n > 1
+//   later: { name: variants }  -> the same, loaded after the first gesture
 //   beds:  { name: bus }       -> looping `${name}.mp3`, silent until given a level with bed()
 //
 // `volume` scales everything, and the listener's own level (setLevel, 0..1; `level` until they pick one)
 // scales that again. Returns null without Web Audio. The mute choice and level persist in localStorage under
 // `storeKey`.
-export function createSound({ base, shots, beds, volume = 1, level: startLevel = 1, storeKey = "sound" }) {
+export function createSound({ base, shots, later = {}, beds, volume = 1, level: startLevel = 1, storeKey = "sound" }) {
   const AC = window.AudioContext || window.webkitAudioContext;
   if (!AC || !window.OfflineAudioContext) return null;
 
@@ -33,14 +35,14 @@ export function createSound({ base, shots, beds, volume = 1, level: startLevel =
     return { buf, start: Math.max(0, i - 32) / buf.sampleRate };
   };
   const samples = new Map(); // name -> variants [{ buf, start }]
-  const preload = () => {
-    for (const [name, n] of Object.entries(shots)) {
+  const loadShots = (set) => {
+    for (const [name, n] of Object.entries(set)) {
       const files = n > 1 ? Array.from({ length: n }, (_, i) => `${name}-${i + 1}.mp3`) : [`${name}.mp3`];
       Promise.all(files.map(load)).then((v) => samples.set(name, v), () => {});
     }
   };
-  if (document.readyState === "complete") setTimeout(preload, 300);
-  else addEventListener("load", () => setTimeout(preload, 300), { once: true });
+  if (document.readyState === "complete") setTimeout(() => loadShots(shots), 300);
+  else addEventListener("load", () => setTimeout(() => loadShots(shots), 300), { once: true });
 
   let ctx = null, master, verb, noise;
   const buses = {};
@@ -99,8 +101,9 @@ export function createSound({ base, shots, beds, volume = 1, level: startLevel =
       // fade in to whatever level the page asked for before the first gesture
       b.gain.gain.setTargetAtTime(b.level, ctx.currentTime, 1.2);
       b.gain.connect(buses[b.bus].input);
-      load(`${name}.mp3`).then(({ buf }) => { b.buf = buf; if (!frozen) loop(b, rand(0, buf.duration * 0.6)); }, () => {});
+      load(`${name}.mp3`).then(({ buf }) => { b.buf = buf; if (!frozen) loop(b, offset(b)); }, () => {});
     }
+    loadShots(later);
     if (muted) ctx.suspend();
   };
   // pointerdown is a user activation for mice, touchend for touch; keydown for keyboards
@@ -244,8 +247,10 @@ export function createSound({ base, shots, beds, volume = 1, level: startLevel =
   const XF = 4, CURVE = 64;
   const fadeIn = Float32Array.from({ length: CURVE }, (_, i) => Math.sin(((i / (CURVE - 1)) * Math.PI) / 2));
   const fadeOut = fadeIn.slice().reverse();
-  const loop = (b, offset, rate = 1) => {
-    const when = ctx.currentTime + 0.05, src = ctx.createBufferSource(), g = ctx.createGain(), len = b.buf.duration - offset;
+  // a random start point that still leaves room for both crossfades (short beds included)
+  const offset = (b) => rand(0, Math.max(0, Math.min(b.buf.duration * 0.5, b.buf.duration - 2 * XF - 1)));
+  const loop = (b, from, rate = 1) => {
+    const when = ctx.currentTime + 0.05, src = ctx.createBufferSource(), g = ctx.createGain(), len = b.buf.duration - from;
     src.buffer = b.buf;
     if (rate !== 1) {
       // spinning back up after a pause
@@ -256,10 +261,10 @@ export function createSound({ base, shots, beds, volume = 1, level: startLevel =
     g.gain.setValueCurveAtTime(fadeIn, when, rate !== 1 ? 0.3 : XF);
     g.gain.setValueCurveAtTime(fadeOut, when + len - XF, XF);
     src.connect(g).connect(b.gain);
-    src.start(when, offset);
+    src.start(when, from);
     b.srcs.add(src);
     src.onended = () => { b.srcs.delete(src); g.disconnect(); };
-    b.timer = setTimeout(() => loop(b, rand(0, b.buf.duration * 0.5)), (len - XF) * 1000);
+    b.timer = setTimeout(() => loop(b, offset(b)), (len - XF) * 1000);
   };
 
   const ramp = (param, value, tau) => param.setTargetAtTime(value, ctx.currentTime, tau);
@@ -290,7 +295,7 @@ export function createSound({ base, shots, beds, volume = 1, level: startLevel =
           }
           ramp(b.gain.gain, 0, 0.22);
         } else {
-          loop(b, rand(0, b.buf.duration * 0.5), 0.35);
+          loop(b, offset(b), 0.35);
           ramp(b.gain.gain, b.level, 0.2);
         }
       }

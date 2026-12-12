@@ -1,13 +1,22 @@
 # Sounds
 
 All [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/). Trimmed, faded and level-matched (beds to
--23 LUFS, one-shots to -1 dBFS peak) and re-encoded as 96 kbps mp3 (beds stereo, one-shots mono).
+-23 LUFS, one-shots to -1 dBFS peak) and re-encoded as 96 kbps mp3 (beds stereo, one-shots mono; thunder
+64 kbps mono).
 
 | File | Source |
 | --- | --- |
 | `bed-under.mp3` | [Underwater [Loop] AMB](https://freesound.org/s/366159/) by DCSFX (60–100 s) |
 | `bed-day.mp3` | [2023 Spring Birds (loop)](https://freesound.org/s/683566/) by hargissssound (40–85 s) |
 | `bed-night.mp3` | [Night ambience with crickets](https://freesound.org/s/436528/) by KikeVilaplana (4–44 s) |
+| `bed-rain.mp3` | [Light Rain](https://freesound.org/s/408277/) by cubilon (14–54 s) |
+| `bed-storm.mp3` | [Heavy_Rain_Loop](https://freesound.org/s/624645/) by Rubaoliva |
+| `thunder-far-1.mp3` | [Distant Thunder 3](https://freesound.org/s/581124/) by Fission9 |
+| `thunder-far-2.mp3` | [Distant Thunder Clap_Gentle](https://freesound.org/s/347562/) by mikala_oidua (first 12 s) |
+| `thunder-near-1.mp3` | [Thunderclap](https://freesound.org/s/534023/) by Fission9 |
+| `thunder-near-2.mp3` | [thunder.wav](https://freesound.org/s/242586/) by hifijohn (from 2.5 s) |
+| `thunder-close-1.mp3` | [Closeup Thunder Strike 01](https://freesound.org/s/840628/) by loganzsound |
+| `thunder-close-2.mp3` | [Single Thunder in Sao Paulo with light rain in background](https://freesound.org/s/455087/) by felix.blume |
 | `splash-out-1.mp3` | [Small Water Splash](https://freesound.org/s/737233/) by qubodup |
 | `splash-out-2.mp3` | [Water Splash](https://freesound.org/s/737234/) by qubodup |
 | `splash-out-3.mp3` | [Fishing Lure Plop Water](https://freesound.org/s/853279/) by el_boss |
