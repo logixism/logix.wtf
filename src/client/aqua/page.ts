@@ -278,13 +278,29 @@ if (!reduced) {
 }
 
 // ---------- day and night ----------
-// Clicking the sun sets it and brings the night (moon, stars, aurora, glowing plankton); clicking the moon
-// brings the day back. `night` eases toward its target and drives the shader's u_night.
-let night = 0, nightTarget = 0, nightClock = seaNow();
+// The sky keeps the visitor's own time: day from 7:00, the sun setting from 19:00 to 20:30 into the night
+// (moon, stars, aurora, glowing plankton), the moon setting from 5:30 to 7:00. Clicking the sun or moon flips
+// it; that holds until the clock next goes from day to night or back, then the sky keeps the time again.
+// `night` (0 day … 1 night) eases toward its target and drives the shader's u_night.
+const clockNight = () => {
+  const d = new Date(), h = d.getHours() + d.getMinutes() / 60 + d.getSeconds() / 3600;
+  if (h >= 7 && h < 19) return 0;
+  if (h >= 19 && h < 20.5) return (h - 19) / 1.5;
+  if (h >= 20.5 || h < 5.5) return 1;
+  return 1 - (h - 5.5) / 1.5;
+};
+// a click's choice, and which side of the day the clock was on then
+let flipped: { night: number; clockNight: boolean } | null = null;
+const nightTarget = () => {
+  const clock = clockNight();
+  if (flipped && clock >= 0.5 !== flipped.clockNight) flipped = null;
+  return flipped ? flipped.night : clock;
+};
+let night = clockNight(), nightClock = seaNow();
 const nightLevel = () => {
-  const now = seaNow(), step = (now - nightClock) / 3500;
+  const now = seaNow(), step = (now - nightClock) / 3500, target = nightTarget();
   nightClock = now;
-  night = nightTarget > night ? Math.min(nightTarget, night + step) : Math.max(nightTarget, night - step);
+  night = target > night ? Math.min(target, night + step) : Math.max(target, night - step);
   return night;
 };
 // the sun or moon, whichever is up, in screen px, with how near counts as on it (mirrors the shader: sun
@@ -790,8 +806,8 @@ window.addEventListener("pointerdown", (e) => {
   if (e.button !== 0 || targetOf(e).closest("a, button, .xp")) return;
   const x = e.clientX;
   if (onSkyBody(x, e.clientY)) {
-    nightTarget = nightTarget ? 0 : 1;
-    if (nightTarget) {
+    flipped = { night: nightTarget() >= 0.5 ? 0 : 1, clockNight: clockNight() >= 0.5 };
+    if (flipped.night) {
       // dusk: a glass arpeggio falling into a warm, low chord
       sound?.chime([1318.5, 1108.7, 880, 659.3, 554.4], { x, gain: 0.09, gap: 0.13, wet: 0.7, decay: 2.4 });
       sound?.pad([220, 277.2, 329.6], { gain: 0.05 });
