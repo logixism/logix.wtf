@@ -27,19 +27,29 @@ const fmt = (ms) => {
   return h ? `${h}:${String(m).padStart(2, "0")}:${String(r).padStart(2, "0")}` : `${m}:${String(r).padStart(2, "0")}`;
 };
 
+// `status` is Discord's: online, idle, dnd or offline
 async function livePresence() {
   const res = await fetch("https://api.lanyard.rest/v1/users/804066391614423061");
   const { data } = await res.json();
+  const status = data.discord_status;
   if (data.spotify) {
-    return { active: true, icon: "graphic_eq", label: "Listening for", name: data.spotify.song, details: data.spotify.artist, art: data.spotify.album_art_url, start: data.spotify.timestamps.start, end: data.spotify.timestamps.end, href: `https://open.spotify.com/track/${data.spotify.track_id}` };
+    return { status, active: true, icon: "graphic_eq", label: "Listening for", name: data.spotify.song, details: data.spotify.artist, art: data.spotify.album_art_url, start: data.spotify.timestamps.start, end: data.spotify.timestamps.end, href: `https://open.spotify.com/track/${data.spotify.track_id}` };
   }
   const a = data.activities.find((x) => x.type === 0);
-  if (a) return { active: true, icon: "stadia_controller", label: "Playing for", name: a.name, details: a.details, start: a.timestamps?.start ?? Date.now() };
-  return { active: false };
+  if (a) return { status, active: true, icon: "stadia_controller", label: "Playing for", name: a.name, details: a.details, start: a.timestamps?.start ?? Date.now() };
+  return { status, active: false };
 }
 
-let act = params.get("state") === "idle" ? { active: false } : MOCK;
-if (params.has("live")) act = await livePresence().catch(() => ({ active: false }));
+let act = params.get("state") === "idle" ? { active: false, status: "online" } : { ...MOCK, status: "online" };
+if (params.has("live")) act = await livePresence().catch(() => ({ active: false, status: "online" }));
+
+// the status bead on the avatar, worded the MSN way
+const STATUS = { online: "Online", idle: "Away", dnd: "Busy", offline: "Offline" };
+for (const el of document.querySelectorAll("[data-status]")) {
+  el.dataset.status = act.status in STATUS ? act.status : "online";
+  el.title = STATUS[el.dataset.status];
+  el.setAttribute("aria-label", el.title);
+}
 
 function renderActivity() {
   const active = $("[data-active]"), idle = $("[data-idle]");
