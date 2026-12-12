@@ -95,7 +95,7 @@ html.drawn-cursor, html.drawn-cursor * { cursor: none !important; }
 .cursor img.on { opacity: 1; scale: 1; transition: opacity .08s, scale .22s var(--spring), rotate .3s var(--spring); }
 /* (a turned image looks better smoothed: its big pixels stay crisp-edged) */
 .cursor img.turns { image-rendering: auto; }
-/* Rotating decorations (orbiting bubbles) must never widen the page. */
+/* Nothing tilted or drifting (windows, bubbles) may widen the page. */
 html, body { overflow-x: clip; }
 /* nothing on the page selects (clicks drop food, plant, drag windows; a selection would only get in the way) */
 html { -webkit-user-select: none; user-select: none; }
@@ -120,7 +120,7 @@ body::after {
 /* staggered reveals (the CSP allows no inline style attributes, so per-element values live here) */
 .chrome.reveal { --delay: .1s; }
 .aqua.reveal { --delay: .25s; }
-.orb-wrap.reveal, .w-counter.reveal { --delay: .15s; }
+.dp-wrap.reveal, .w-counter.reveal { --delay: .15s; }
 .w-proj.p2.reveal { --delay: .12s; }
 .w-proj.p3.reveal { --delay: .24s; }
 @keyframes pop { to { opacity: 1; transform: none; } }
@@ -188,104 +188,27 @@ body::after {
 .aqua .icon { font-size: 1.3rem; position: relative; }
 .aqua span { position: relative; }
 
-/* The avatar: a glass orb holding the picture in a gel porthole. Script sets, on .orb-wrap, where the
-   pointer is (--px/--py, -1..1; the light on the glass slides toward it, eased), and on <html> --night and
-   --rain (0..1: a bioluminescent glow at night, drops running down the glass in the rain). Glass lives in CSS
-   so the compositor scrolls it together with the page. */
-@property --px { syntax: "<number>"; inherits: true; initial-value: 0; }
-@property --py { syntax: "<number>"; inherits: true; initial-value: 0; }
-.orb-wrap { position: relative; justify-self: center; width: min(23rem, 72vw); aspect-ratio: 1; transition: --px .6s cubic-bezier(.2, .8, .3, 1), --py .6s cubic-bezier(.2, .8, .3, 1); }
-.orb {
-  position: absolute; inset: 9%; border-radius: 50%; display: grid; place-items: center; animation: bob 7s ease-in-out infinite;
-  background: radial-gradient(circle at 50% 50%, rgb(255 255 255 / .04) 55%, rgb(190 245 255 / .3) 82%, rgb(255 255 255 / .6) 100%);
-  -webkit-backdrop-filter: blur(3px) saturate(1.5) brightness(1.08); backdrop-filter: blur(3px) saturate(1.5) brightness(1.08);
-  box-shadow: inset 0 0 0 2px rgb(255 255 255 / .8), inset 0 -18px 40px rgb(140 255 200 / .35), inset 0 10px 30px rgb(255 255 255 / .35), 0 24px 50px rgb(0 40 120 / .3),
-    0 0 calc(var(--night, 0) * 30px) calc(var(--night, 0) * 4px) rgb(120 255 230 / calc(var(--night, 0) * .45)),
-    0 0 calc(var(--night, 0) * 120px) rgb(120 255 230 / calc(var(--night, 0) * .35));
+/* The avatar: an MSN Messenger display picture. Its glossy frame is the colour of the status (presence.ts
+   sets data-status: online green, idle amber, dnd red, offline grey; Aqua blue while it isn't known), and at
+   night (--night on <html>, set by script) the frame glows in its colour. */
+.dp-wrap { justify-self: center; display: grid; place-items: center; }
+.dp {
+  --f1: #dff7ff; --f2: #6cc8ff; --f3: #0b57cc; --f4: #4cb8ff; --edge: rgb(10 60 150 / .55); --glow: #78d2ff;
+  position: relative; width: min(17rem, 64vw); aspect-ratio: 1; margin: 0; padding: 14px; border-radius: 26px;
+  background: radial-gradient(ellipse 70% 30% at 50% 0%, rgb(255 255 255 / .85), transparent 70%), linear-gradient(var(--f1), var(--f2) 35%, var(--f3) 70%, var(--f4));
+  box-shadow: inset 0 0 0 1px rgb(255 255 255 / .8), inset 0 -8px 16px rgb(0 0 0 / .18), 0 0 0 1px var(--edge), 0 18px 40px rgb(0 40 120 / .35),
+    0 0 calc(var(--night, 0) * 36px) calc(var(--night, 0) * 4px) color-mix(in srgb, var(--glow) calc(var(--night, 0) * 60%), transparent);
 }
-.orb::before {
-  content: ""; position: absolute; inset: 0; border-radius: 50%; pointer-events: none; opacity: .55; mix-blend-mode: screen;
-  background: conic-gradient(from 0deg, #ff9ce8, #8ff6ff, #fff6a8, #a8ffbf, #b9a6ff, #ff9ce8);
-  mask: radial-gradient(circle, transparent 66%, #000 69%, #000 71%, transparent 74%);
-  animation: orbit 12s linear infinite;
-}
-/* the porthole: a glossy gel bezel, the picture behind a lens (darker toward the rim, a gloss across the
-   top) and water light drifting over it */
-.porthole {
-  position: relative; width: 74%; aspect-ratio: 1; border-radius: 50%; padding: 7px;
-  background: radial-gradient(ellipse 60% 22% at 50% 4%, rgb(255 255 255 / .95), transparent 70%), linear-gradient(#dff7ff, #6cc8ff 28%, #0b57cc 72%, #4cb8ff);
-  box-shadow: inset 0 0 0 1px rgb(255 255 255 / .7), 0 0 0 1px rgb(10 60 150 / .5), 0 12px 30px rgb(0 50 140 / .45),
-    0 0 calc(var(--night, 0) * 24px) rgb(120 255 230 / calc(var(--night, 0) * .7));
-}
-.porthole img { display: block; width: 100%; height: 100%; border-radius: 50%; object-fit: cover; }
-.porthole::after, .caustics { content: ""; position: absolute; inset: 7px; border-radius: 50%; pointer-events: none; }
-.porthole::after {
-  background: radial-gradient(ellipse 70% 38% at 50% 10%, rgb(255 255 255 / .5), transparent 72%), radial-gradient(circle, transparent 60%, rgb(0 30 90 / .32) 100%);
-  box-shadow: inset 0 3px 8px rgb(0 20 70 / .45);
-}
-/* two layers of the scene's caustic pattern (assets/caustics.png, tileable) drifting different ways; each
-   moves a whole tile per cycle so the loop is seamless */
-.caustics {
-  mix-blend-mode: screen; opacity: .5;
-  background: url("/assets/caustics.png") 0 0 / 160px, url("/assets/caustics.png") 40px 70px / 230px;
-  animation: caustics 20s linear infinite;
-}
-@keyframes caustics { to { background-position: 160px 160px, -190px 300px; } }
-/* MSN-style status bead (content.js sets data-status: online, idle, dnd or offline) */
-.status {
-  --c1: #c4ff9e; --c2: #29a823;
-  position: absolute; right: 17%; bottom: 17%; width: 13%; aspect-ratio: 1; border-radius: 50%;
-  background: radial-gradient(circle at 50% 118%, rgb(255 255 255 / .65), transparent 55%), radial-gradient(circle at 50% 30%, var(--c1), var(--c2) 75%);
-  box-shadow: 0 0 0 3px rgb(255 255 255 / .92), 0 0 0 4px rgb(0 60 140 / .3), 0 4px 10px rgb(0 40 100 / .35);
-}
-.status::after { content: ""; position: absolute; inset: 8% 20% 52%; border-radius: 50%; background: linear-gradient(rgb(255 255 255 / .95), rgb(255 255 255 / .1)); }
-.status[data-status="idle"] { --c1: #fff4a6; --c2: #e39a00; }
-.status[data-status="dnd"] { --c1: #ffb4a8; --c2: #d3231a; }
-.status[data-status="offline"] { --c1: #eef2f6; --c2: #8b98aa; }
-/* rain on the glass: drops slide down the sphere and fade */
-.drops { position: absolute; inset: 0; border-radius: 50%; overflow: hidden; pointer-events: none; container-type: size; opacity: calc((var(--rain, 0) - .2) * 2); }
-.drops i {
-  position: absolute; left: var(--x); top: 6%; width: 3.4%; aspect-ratio: .8; border-radius: 50% 50% 50% 50% / 62% 62% 38% 38%;
-  background: radial-gradient(circle at 40% 35%, #fff 0 18%, rgb(220 245 255 / .3) 45%, rgb(255 255 255 / .75) 100%);
-  box-shadow: 0 1px 2px rgb(0 30 80 / .35);
-  animation: drip var(--d) var(--delay) cubic-bezier(.55, 0, .85, .55) infinite;
-}
-.drops i:nth-child(1) { --x: 30%; --d: 3.4s; --delay: 0s; --dx: -6px; }
-.drops i:nth-child(2) { --x: 52%; --d: 2.8s; --delay: 1.1s; --dx: 2px; }
-.drops i:nth-child(3) { --x: 68%; --d: 3.9s; --delay: .5s; --dx: 8px; }
-.drops i:nth-child(4) { --x: 41%; --d: 3.1s; --delay: 2.2s; --dx: -3px; }
-.drops i:nth-child(5) { --x: 76%; --d: 3.6s; --delay: 1.7s; --dx: 10px; }
-.drops i:nth-child(6) { --x: 22%; --d: 4.2s; --delay: 2.9s; --dx: -10px; }
-@keyframes drip {
-  0% { translate: 0 0; scale: .5; opacity: 0; }
-  12% { scale: 1; opacity: 1; }
-  85% { opacity: 1; }
-  100% { translate: var(--dx) 78cqh; opacity: 0; }
-}
-.orb::after {
-  content: ""; position: absolute; inset: 0; border-radius: 50%; pointer-events: none;
-  background:
-    radial-gradient(ellipse 58% 34% at calc(50% + var(--px) * 14%) calc(18% + var(--py) * 10%), rgb(255 255 255 / .85), rgb(255 255 255 / .12) 70%, transparent 72%),
-    radial-gradient(circle at calc(74% + var(--px) * 6%) calc(80% + var(--py) * 4%), rgb(255 255 255 / .55) 0 1.5%, transparent 5%),
-    radial-gradient(circle at 50% 118%, rgb(120 255 160 / .45), transparent 48%);
-}
+.dp img { display: block; width: 100%; height: 100%; object-fit: cover; border-radius: 14px; box-shadow: 0 0 0 3px #fff, 0 0 0 4px var(--edge); }
+/* a gloss over the top of the picture */
+.dp::after { content: ""; position: absolute; inset: 14px; border-radius: 14px; pointer-events: none; background: linear-gradient(rgb(255 255 255 / .35), transparent 45%); }
+.dp[data-status="online"] { --f1: #cfffa8; --f2: #6fe04a; --f3: #2aa51e; --f4: #7fea58; --edge: rgb(20 90 20 / .55); --glow: #8dff6a; }
+.dp[data-status="idle"] { --f1: #fff0b8; --f2: #ffc23d; --f3: #d98200; --f4: #ffd35c; --edge: rgb(120 70 0 / .55); --glow: #ffc23d; }
+.dp[data-status="dnd"] { --f1: #ffd0c6; --f2: #ff6a52; --f3: #c4210f; --f4: #ff8a70; --edge: rgb(120 20 0 / .55); --glow: #ff6a52; }
+.dp[data-status="offline"] { --f1: #f4f7fa; --f2: #c2ccd8; --f3: #7d8a9b; --f4: #d3dbe5; --edge: rgb(60 70 90 / .5); --glow: #c2ccd8; }
 @keyframes bob { 50% { translate: 0 -12px; } }
-.ring { --dur: 22s; position: absolute; inset: 0; animation: orbit var(--dur) linear infinite; pointer-events: none; }
-.ring.rev { --dur: 31s; animation-direction: reverse; }
-.ring i { position: absolute; left: var(--x); top: var(--y); width: var(--s); aspect-ratio: 1; border-radius: 50%; }
-.ring i:nth-child(1) { --x: 4%; --y: 22%; --s: 13%; }
-.ring i:nth-child(2) { --x: 84%; --y: 70%; --s: 8%; }
-.ring i:nth-child(3) { --x: 70%; --y: 2%; --s: 6%; }
-.ring.rev i:nth-child(1) { --x: -2%; --y: 62%; --s: 7%; }
-.ring.rev i:nth-child(2) { --x: 90%; --y: 30%; --s: 11%; }
-.ring.rev i:nth-child(3) { --x: 40%; --y: 92%; --s: 5%; }
 /* the SVG holding the windows' #dither filter (inserted by script) */
 .dither-defs { position: absolute; }
-@keyframes orbit { to { rotate: 1turn; } }
-.bubble, .ring i {
-  background: radial-gradient(circle at 32% 28%, #fff 0 7%, rgb(255 255 255 / .1) 30%, rgb(150 235 255 / .2) 70%, rgb(255 255 255 / .75) 100%);
-  box-shadow: inset 0 0 6px rgb(255 255 255 / .5);
-}
 
 /* glossy Aqua orb behind a white glyph; --top/--base set the hue, --hi the caustic glow at the bottom */
 .bead {

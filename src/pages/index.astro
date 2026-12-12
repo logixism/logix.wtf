@@ -108,23 +108,11 @@ const projects = PROJECTS.map((project, i) => {
             ><span class="icon">verified</span><span>Certified professional keyboard user</span></a
           >
         </div>
-        <div class="orb-wrap reveal">
-          <div class="ring"><i></i><i></i><i></i></div>
-          <div class="ring rev"><i></i><i></i><i></i></div>
-          <div class="orb">
-            <span class="porthole"
-              ><img data-avatar src={view.avatarUrl} alt="logix.wtf's avatar" /><i class="caustics" aria-hidden="true"></i></span
-            >
-            <span class="drops" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i><i></i></span>
-            <span
-              class="status"
-              data-status={presence.status}
-              role="img"
-              aria-label={presence.status && STATUS_LABELS[presence.status]}
-              title={presence.status && STATUS_LABELS[presence.status]}
-              hidden={presence.status === undefined}
-            ></span>
-          </div>
+        <div class="dp-wrap reveal">
+          <figure class="dp" data-status-frame data-status={presence.status} title={presence.status && STATUS_LABELS[presence.status]}>
+            <img data-avatar src={view.avatarUrl} alt="logix.wtf's avatar" />
+            <figcaption class="sr-only" data-status-text hidden={presence.status === undefined}>{presence.status && STATUS_LABELS[presence.status]}</figcaption>
+          </figure>
         </div>
       </header>
 

@@ -400,31 +400,6 @@ const skyBody = () => {
 };
 const onSkyBody = (x: number, y: number) => { const b = skyBody(); return Math.hypot(x - b.x, y - b.y) < b.r && y < waterline(); };
 
-// ---------- avatar ----------
-// The light on the orb's glass slides toward the mouse (within about 1.5 orb widths), see the .orb-wrap CSS;
-// with reduced motion it holds still. Night and rain reach it through --night / --rain, set with the weather
-// below.
-{
-  const wrap = document.querySelector<HTMLElement>(".orb-wrap")!;
-  if (!reduced) {
-    let queued = false, at: Point | null = null;
-    const apply = () => {
-      queued = false;
-      let px = 0, py = 0;
-      if (at) {
-        const r = wrap.getBoundingClientRect(), reach = r.width * 1.5;
-        px = Math.max(-1, Math.min(1, (at[0] - (r.left + r.width / 2)) / reach));
-        py = Math.max(-1, Math.min(1, (at[1] - (r.top + r.height / 2)) / reach));
-      }
-      wrap.style.setProperty("--px", px.toFixed(3));
-      wrap.style.setProperty("--py", py.toFixed(3));
-    };
-    const track = (p: Point | null) => { at = p; if (!queued) { queued = true; requestAnimationFrame(apply); } };
-    window.addEventListener("pointermove", (e) => { if (e.pointerType === "mouse") track([e.clientX, e.clientY]); }, { passive: true });
-    document.documentElement.addEventListener("pointerleave", () => track(null));
-  }
-}
-
 // ---------- weather ----------
 // Every few minutes clouds roll in and it rains for a minute or two (a third of the time a thunderstorm),
 // then clears. `weather.level` (0 clear .. 1 storm) eases toward its target like day and night do and drives
@@ -491,13 +466,12 @@ const rainbowLevel = () => {
   // in over the first tenth, out over the last quarter
   return smooth(0, 0.1, a) * (1 - smooth(0.75, 1, a)) * (1 - smooth(0.25, 0.5, R)) * (1 - smooth(0.3, 0.5, night));
 };
-// night and rain for the CSS (the avatar orb glows at night, rain runs down its glass)
+// night for the CSS (the display picture's frame glows at night)
 {
   const root = document.documentElement.style;
-  let n0 = -1, r0 = -1;
+  let n0 = -1;
   setInterval(() => {
     if (Math.abs(night - n0) > 0.01) root.setProperty("--night", (n0 = night).toFixed(2));
-    if (Math.abs(weather.level - r0) > 0.01) root.setProperty("--rain", (r0 = weather.level).toFixed(2));
   }, 150);
 }
 const raindrops: Raindrop[] = [], rings: Ring[] = [];

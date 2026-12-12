@@ -1,6 +1,6 @@
 // Live presence on the homepage: the media player's LCD (what I'm listening to / playing, with elapsed time
-// and a seek bar), the avatars, and the status bead on the avatar orb and in MSN. The server renders the
-// first state (data-presence on the LCD); /api/presence streams updates.
+// and a seek bar), the avatars, and the status (the display picture's frame colour, and in MSN). The server
+// renders the first state (data-presence on the LCD); /api/presence streams updates.
 import { getActivityPresentation } from "../../shared/activity-presentation";
 import { STATUS_LABELS, lcdTotal } from "../../shared/presence-display";
 import type { PresenceView } from "../../shared/types";
@@ -20,7 +20,9 @@ const progress = get("[data-act-progress]");
 const elapsed = get("[data-act-elapsed]");
 const total = get("[data-act-total]");
 const link = get<HTMLAnchorElement>("[data-act-link]");
-const bead = document.querySelector<HTMLElement>(".status[data-status]")!;
+// the display picture's frame, coloured by the status, and its caption for screen readers
+const frame = document.querySelector<HTMLElement>("[data-status-frame]")!;
+const statusText = document.querySelector<HTMLElement>("[data-status-text]")!;
 const statusLabel = document.querySelector<HTMLElement>("[data-status-label]")!;
 const avatars = document.querySelectorAll<HTMLImageElement>("img[data-avatar]");
 
@@ -53,11 +55,13 @@ const render = (): void => {
   if (avatar !== undefined) for (const img of avatars) if (img.src !== avatar) img.src = avatar;
 
   const status = presence.status;
-  bead.hidden = statusLabel.hidden = status === undefined;
-  if (status !== undefined) {
-    bead.dataset.status = status;
-    bead.title = STATUS_LABELS[status];
-    bead.setAttribute("aria-label", STATUS_LABELS[status]);
+  statusText.hidden = statusLabel.hidden = status === undefined;
+  if (status === undefined) {
+    delete frame.dataset.status;
+    frame.removeAttribute("title");
+  } else {
+    frame.dataset.status = status;
+    frame.title = statusText.textContent = STATUS_LABELS[status];
     statusLabel.textContent = `(${STATUS_LABELS[status]})`;
   }
   tick();
