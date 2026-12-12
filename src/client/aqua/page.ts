@@ -1398,6 +1398,10 @@ const drawIsland = (ctx: CanvasRenderingContext2D, matte: () => CanvasRenderingC
       }
       if (watching && g.state === "idle") g.face = Math.sign(bx! - (b.x0 + g.fx * b.w)) || g.face;
     }
+  } else {
+    // asleep (or holding still): a gull caught mid-waddle stops where it is, and picks up again on waking;
+    // a peck or hop just runs out
+    for (const g of gulls) if (g.state === "walk") Object.assign(g, { state: "idle", t0: now, until: now });
   }
   gullBoxes = [];
   const gw = GULL_H * GULL_ASPECT;
