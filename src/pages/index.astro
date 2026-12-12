@@ -2,6 +2,7 @@
 import "../aqua.css";
 import { CUSTOM_ICONS } from "../client/custom-icons";
 import { recordSiteView } from "../server/lanyard/views";
+import { errorText } from "../server/log";
 import { getPresenceService } from "../server/presence";
 import { getActivityPresentation } from "../shared/activity-presentation";
 import { getDiscordComponentEmbed } from "../shared/discord-component-embed";
@@ -14,7 +15,7 @@ const [presence, siteViews] = await Promise.all([
   getPresenceService().getPresence(),
   Astro.request.method === "GET"
     ? recordSiteView().catch((error: unknown) => {
-        console.error("Could not record site view", error);
+        console.error("Could not record site view", errorText(error));
         return undefined;
       })
     : undefined,

@@ -1,6 +1,6 @@
 import type { APIRoute } from "astro";
 import { clientKey, sameSite } from "../../server/client-address";
-import { join, leave, move } from "../../server/swarm";
+import { join, move } from "../../server/swarm";
 import type { SwarmHello } from "../../shared/swarm";
 
 // The homepage's visitors (see ../../server/swarm): GET ?tab=&device= joins and streams where everyone is,
@@ -11,7 +11,7 @@ const status = (code: number): Response => new Response(null, { status: code, he
 export const GET = (({ request, clientAddress, url }) => {
   // (Astro sends HEAD here too, and drops the body unread: that would join a member nobody listens to)
   if (request.method !== "GET") return status(405);
-  if (!sameSite(request, url)) return status(403);
+  if (!sameSite(request)) return status(403);
   const tab = url.searchParams.get("tab") ?? "";
   const joined = join(tab, url.searchParams.get("device") ?? "", clientKey(request, clientAddress));
   if (!joined) return status(409);
@@ -29,7 +29,7 @@ export const GET = (({ request, clientAddress, url }) => {
         closed = true;
         clearInterval(keepAlive);
         request.signal.removeEventListener("abort", abort);
-        leave(tab);
+        joined.release();
       };
       const abort = (): void => {
         release();
@@ -42,11 +42,7 @@ export const GET = (({ request, clientAddress, url }) => {
       request.signal.addEventListener("abort", abort, { once: true });
       const hello: SwarmHello = { you: joined.pub, name: joined.name };
       send(`event: hello\ndata: ${JSON.stringify(hello)}\n\n`);
-      joined.attach(send, () => {
-        if (closed) return;
-        release();
-        controller.close();
-      });
+      joined.attach(send);
     },
     cancel() {
       release();
@@ -61,8 +57,8 @@ export const GET = (({ request, clientAddress, url }) => {
   });
 }) satisfies APIRoute;
 
-export const POST = (async ({ request, url }) => {
-  if (!sameSite(request, url)) return status(403);
+export const POST = (async ({ request }) => {
+  if (!sameSite(request)) return status(403);
   if (Number(request.headers.get("content-length") ?? 0) > 256) return status(413);
   let body: unknown;
   try {
@@ -70,10 +66,11 @@ export const POST = (async ({ request, url }) => {
   } catch {
     return status(400);
   }
-  const { tab, x, y } = (body ?? {}) as Record<string, unknown>;
+  const { tab, x, y, seen } = (body ?? {}) as Record<string, unknown>;
   if (typeof tab !== "string" || typeof x !== "number" || typeof y !== "number" || !Number.isFinite(x) || !Number.isFinite(y)) {
     return status(400);
   }
-  // 404: this tab isn't in the swarm (its stream closed), so it should join again
-  return status(move(tab, x, y) ? 204 : 404);
+  if (seen !== undefined && typeof seen !== "string") return status(400);
+  // 404: this tab isn't in the swarm (its stream closed, or it went quiet), so it should join again
+  return status(move(tab, x, y, seen) ? 204 : 404);
 }) satisfies APIRoute;

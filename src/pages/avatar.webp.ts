@@ -1,4 +1,5 @@
 import type { APIRoute } from "astro";
+import { errorText } from "../server/log";
 import {
   DISCORD_USER_ID,
   FALLBACK_AVATAR_URL,
@@ -70,7 +71,7 @@ export const GET = (async ({ url }) => {
       },
     });
   } catch (error) {
-    console.error("Could not proxy profile avatar", error);
+    console.error("Could not proxy profile avatar", errorText(error));
     return new Response("Avatar unavailable", {
       status: 502,
       headers: { "Cache-Control": "no-store" },

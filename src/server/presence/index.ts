@@ -2,6 +2,7 @@ import { getServerEnv } from "../env";
 import { createIgdbActivityEnricher } from "../igdb";
 import { createLastFmActivityProvider } from "../lastfm";
 import { createLanyardPresenceProvider } from "../lanyard";
+import { errorText } from "../log";
 import { combinePresenceWithActivity } from "./combine";
 import {
   createPresenceService,
@@ -28,14 +29,14 @@ export function getPresenceService(): PresenceService {
     provider: combinePresenceWithActivity(
       createLanyardPresenceProvider({
         onError(error) {
-          console.error("Lanyard server socket error", error);
+          console.error("Lanyard server socket error", errorText(error));
         },
       }),
       createLastFmActivityProvider({
         apiKey: env.LASTFM_API_KEY,
         username: env.LASTFM_USERNAME,
         onError(error) {
-          console.error("Could not fetch Last.fm activity", error);
+          console.error("Could not fetch Last.fm activity", errorText(error));
         },
       }),
     ),
@@ -44,12 +45,12 @@ export function getPresenceService(): PresenceService {
         clientId: env.TWITCH_CLIENT_ID,
         clientSecret: env.TWITCH_CLIENT_SECRET,
         onError(error) {
-          console.error("Could not fetch IGDB game metadata", error);
+          console.error("Could not fetch IGDB game metadata", errorText(error));
         },
       }),
     ],
     onError(error) {
-      console.error("Could not enrich presence", error);
+      console.error("Could not enrich presence", errorText(error));
     },
   });
   return sharedPresenceService;

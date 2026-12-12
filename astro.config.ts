@@ -29,6 +29,10 @@ export default defineConfig({
     },
   },
   markdown: { syntaxHighlight: false },
+  // The site serves its images as they are and never uses astro:assets, so Astro's /_image endpoint is
+  // switched off: it would resize any of them on request, at any size and format, each a new URL no cache
+  // absorbs (free CPU for anyone to burn). Using <Image> on demand would need this removed.
+  image: { endpoint: { route: "/_image", entrypoint: "./src/server/no-image-endpoint.ts" } },
   security: {
     checkOrigin: true,
     // Coolify's proxy talks to the app over http; trusting its X-Forwarded-Host / -Proto for the public domain

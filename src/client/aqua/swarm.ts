@@ -83,7 +83,8 @@ const apply = (list: SwarmVisitor[]): void => {
   others.textContent = here.size === 1 ? " · 1 other here" : ` · ${here.size} others here`;
 };
 
-let sent = { x: NaN, y: NaN }, sentAt = 0, posting = false;
+// (ack: the last token the server sent on the stream; reports echo it, showing the stream is being read)
+let sent = { x: NaN, y: NaN }, sentAt = 0, posting = false, ack = "";
 
 // one stream at a time: joining again ends the last one, and anything it still says is ignored
 const connect = (): void => {
@@ -91,12 +92,16 @@ const connect = (): void => {
   events?.close();
   tab = token();
   me = null;
+  ack = "";
   const source = new EventSource(`/api/swarm?tab=${tab}&device=${device}`);
   events = source;
   source.addEventListener("hello", (e) => {
     if (events !== source) return;
     me = (JSON.parse((e as MessageEvent<string>).data) as SwarmHello).you;
     sent = { x: NaN, y: NaN };
+  });
+  source.addEventListener("ack", (e) => {
+    if (events === source) ack = (e as MessageEvent<string>).data;
   });
   source.onmessage = (e: MessageEvent<string>) => {
     if (events === source) apply(JSON.parse(e.data) as SwarmVisitor[]);
@@ -139,7 +144,7 @@ export const report = (x: number, y: number): void => {
   fetch("/api/swarm", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ tab, x: Math.round(x * 1e4) / 1e4, y: Math.round(y * 1e4) / 1e4 }),
+    body: JSON.stringify({ tab, x: Math.round(x * 1e4) / 1e4, y: Math.round(y * 1e4) / 1e4, seen: ack }),
   })
     .then((response) => {
       // the server lost this tab (say it restarted): join again

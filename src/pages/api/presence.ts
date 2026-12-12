@@ -1,4 +1,5 @@
 import type { APIRoute } from "astro";
+import { clientKey } from "../../server/client-address";
 import { getPresenceService } from "../../server/presence";
 import type { PresenceView } from "../../shared/types";
 
@@ -13,9 +14,11 @@ type IntervalTimers = Pick<
 
 const encoder = new TextEncoder();
 
+// (onRelease: called once, when the stream has ended)
 export function createPresenceEventStream(
   source: PresenceUpdates,
   signal: AbortSignal,
+  onRelease: () => void = () => undefined,
   timers: IntervalTimers = globalThis,
 ): ReadableStream<Uint8Array> {
   let cleanup = (): void => undefined;
@@ -32,6 +35,7 @@ export function createPresenceEventStream(
         signal.removeEventListener("abort", abort);
         unsubscribe?.();
         if (keepAlive !== undefined) timers.clearInterval(keepAlive);
+        onRelease();
       };
 
       const abort = (): void => {
@@ -63,17 +67,33 @@ export function createPresenceEventStream(
   });
 }
 
+// Open streams, from each address and in all, so nobody can hold the server's connections open: a page has
+// one, so a few per address leave room for several tabs.
+const MAX_STREAMS = 500;
+const MAX_PER_ADDRESS = 8;
+const perAddress = new Map<string, number>();
+let open = 0;
+
 // (Astro sends HEAD here too, and drops the body unread: that would subscribe a stream nobody reads, forever)
-export const GET = (({ request }) =>
-  request.method !== "GET"
-    ? new Response(null, { status: 405 })
-    : new Response(
-        createPresenceEventStream(getPresenceService(), request.signal),
-        {
-          headers: {
-            "Cache-Control": "no-cache, no-transform",
-            "Content-Type": "text/event-stream; charset=utf-8",
-            Connection: "keep-alive",
-          },
-        },
-      )) satisfies APIRoute;
+export const GET = (({ request, clientAddress }) => {
+  if (request.method !== "GET") return new Response(null, { status: 405 });
+  const key = clientKey(request, clientAddress);
+  if (open >= MAX_STREAMS || (perAddress.get(key) ?? 0) >= MAX_PER_ADDRESS) {
+    return new Response(null, { status: 429, headers: { "Cache-Control": "no-store", "Retry-After": "30" } });
+  }
+  open++;
+  perAddress.set(key, (perAddress.get(key) ?? 0) + 1);
+  const release = (): void => {
+    open--;
+    const left = (perAddress.get(key) ?? 1) - 1;
+    if (left > 0) perAddress.set(key, left);
+    else perAddress.delete(key);
+  };
+  return new Response(createPresenceEventStream(getPresenceService(), request.signal, release), {
+    headers: {
+      "Cache-Control": "no-cache, no-transform",
+      "Content-Type": "text/event-stream; charset=utf-8",
+      Connection: "keep-alive",
+    },
+  });
+}) satisfies APIRoute;

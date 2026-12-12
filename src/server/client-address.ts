@@ -67,8 +67,13 @@ export function clientKey(request: Request, clientAddress: string): string {
   return perHome(visitor && bits(visitor) && fromCloudflare(peer) ? visitor : peer);
 }
 
-// whether a request comes from this site's own pages (by host: behind the proxy the scheme seen here may differ)
-export function sameSite(request: Request, url: URL): boolean {
+// Whether a request comes from this site's own pages: by Sec-Fetch-Site where the browser sends one, else by
+// its Origin against the Host it was sent to (by host: behind the proxy the scheme seen here may differ). Not
+// against Astro's URL, which only takes its host from a Host in allowedDomains (localhost otherwise). No Origin
+// at all is a request from outside a browser, which can say what it likes anyway.
+export function sameSite(request: Request): boolean {
+  const site = request.headers.get("sec-fetch-site");
+  if (site) return site === "same-origin" || site === "none";
   const origin = request.headers.get("origin");
-  return origin === null || URL.parse(origin)?.host === url.host;
+  return origin === null || URL.parse(origin)?.host === request.headers.get("host");
 }

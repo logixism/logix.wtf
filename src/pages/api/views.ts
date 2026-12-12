@@ -1,6 +1,7 @@
 import type { APIRoute } from "astro";
 import { clientKey, sameSite } from "../../server/client-address";
 import { recordSiteView } from "../../server/lanyard/views";
+import { errorText } from "../../server/log";
 
 // "Count me again" on the homepage's visitor counter. Every homepage load already counts a view; this adds
 // one more, at most once every few seconds per address, and returns the new total as a decimal string.
@@ -16,8 +17,8 @@ const json = (body: Record<string, string>, status: number): Response =>
     },
   });
 
-export const POST = (async ({ request, clientAddress, url }) => {
-  if (!sameSite(request, url)) return json({ error: "forbidden" }, 403);
+export const POST = (async ({ request, clientAddress }) => {
+  if (!sameSite(request)) return json({ error: "forbidden" }, 403);
 
   const now = Date.now();
   const key = clientKey(request, clientAddress);
@@ -34,7 +35,7 @@ export const POST = (async ({ request, clientAddress, url }) => {
   try {
     return json({ views: (await recordSiteView()).toString() }, 200);
   } catch (error) {
-    console.error("Could not record site view", error);
+    console.error("Could not record site view", errorText(error));
     return json({ error: "unavailable" }, 503);
   }
 }) satisfies APIRoute;
