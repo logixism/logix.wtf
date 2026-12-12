@@ -1008,40 +1008,101 @@ const wishAt = (x: number, y: number) => {
 };
 
 // ---------- cursor ----------
-// What a click on the scene would do there, shown as html[data-cursor] (the cursors are in aqua.css), in the
-// order the click handler below tries them: a wish on a shooting star, night on the sun or day on the moon, a
-// plant on the sand, bubbles in the water, a pinch of flakes in the sky; nothing over windows, links and
-// buttons. It's worked out every frame from where the pointer last was, not only when it moves, since the sun
-// sets, stars fly by and the page scrolls under a still pointer. (What element is under it is looked up again
-// on scroll and every 100 ms otherwise, not every frame, which would force a hit test each time.)
+// The cursor shows what a click would do there, in the order the click handler below tries them: a wish on a
+// shooting star, day or night on the sun or moon (time), a plant on the sand (shovel), bubbles in the water,
+// food from the jar in the sky; over the windows the arrow, the hand on links and buttons. It's worked out
+// every frame from where the pointer last was, not only when it moves, since the sun sets, stars fly by and the
+// page scrolls under a still pointer. (What element is under it is looked up again on scroll and every 100 ms
+// otherwise, not every frame, which would force a hit test each time.)
+// The scene's part goes to html[data-cursor] for the CSS cursors (aqua.css). With a mouse or pen and motion
+// allowed the page draws the cursor itself instead, so it can change smoothly: the new one springs in as the
+// old one shrinks away, and the jar tips further for POUR_MS as a click pours it.
+const POUR_MS = 350;
+// the drawn cursors: image (/assets/cursor/<img>.png and @2x), hotspot in its 32px box, and for the jar its
+// tilt (deg about the hotspot, its mouth) at rest and while pouring
+const DRAWN: Record<string, { img: string; hx: number; hy: number; tilt?: [number, number] }> = {
+  arrow: { img: "arrow", hx: 8, hy: 4 },
+  link: { img: "link", hx: 11, hy: 1 },
+  food: { img: "jar", hx: 16, hy: 1, tilt: [35, 110] },
+  water: { img: "water", hx: 16, hy: 16 },
+  shovel: { img: "shovel", hx: 5, hy: 27 },
+  time: { img: "time", hx: 16, hy: 16 },
+  wish: { img: "wish", hx: 29, hy: 5 },
+};
+// (what gets the hand in aqua.css)
+const LINKISH = "a, button, .counter .ok, .vol-pop input";
 const sceneCursor = (x: number, y: number) =>
   meteorNear(x, y) >= 0 ? "wish"
-  : onSkyBody(x, y) ? (night < 0.5 ? "moon" : "sun")
+  : onSkyBody(x, y) ? "time"
   : y + camera() > floorAt(x) - 6 ? "shovel"
-  : y > waterline() ? "bubbles"
-  : "pinch";
+  : y > waterline() ? "water"
+  : "food";
 {
-  const root = document.documentElement, onUi = (el: Element | null) => !!el?.closest("a, button, .xp");
-  let at: Point | null = null, ui = false, looked = 0, shown = "";
+  const root = document.documentElement;
+  // over the page's own UI: "link" or "arrow"; "" over the scene
+  const uiCursor = (el: Element | null) => (el?.closest(LINKISH) ? "link" : el?.closest(".xp") ? "arrow" : "");
+  let at: Point | null = null, ui = "", looked = 0, scene = "", pourUntil = 0;
+  // the drawn cursor, made on the first mouse or pen move (never on touch, or with reduced motion)
+  const canDraw = !reduced && matchMedia("(hover: hover) and (pointer: fine)").matches;
+  let layer: HTMLDivElement | null = null, drawn = "", pouring = false;
+  const imgs = new Map<string, HTMLImageElement>();
+  const startDrawing = () => {
+    layer = document.createElement("div");
+    layer.className = "cursor";
+    for (const [kind, d] of Object.entries(DRAWN)) {
+      const img = new Image(32, 32);
+      img.alt = "";
+      img.srcset = `/assets/cursor/${d.img}.png 1x, /assets/cursor/${d.img}@2x.png 2x`;
+      img.src = `/assets/cursor/${d.img}.png`;
+      img.style.left = `${-d.hx}px`;
+      img.style.top = `${-d.hy}px`;
+      img.style.transformOrigin = `${d.hx}px ${d.hy}px`;
+      if (d.tilt) { img.classList.add("turns"); img.style.setProperty("--tilt", `${d.tilt[0]}deg`); }
+      layer.append(img);
+      imgs.set(kind, img);
+    }
+    document.body.append(layer);
+    root.classList.add("drawn-cursor");
+  };
   window.addEventListener("pointermove", (e) => {
     if (e.pointerType === "touch") return;
     at = [e.clientX, e.clientY];
-    ui = onUi(targetOf(e));
+    ui = uiCursor(targetOf(e));
     looked = performance.now();
+    if (!layer && canDraw) startDrawing();
+    if (layer) layer.style.transform = `translate3d(${e.clientX}px, ${e.clientY}px, 0)`;
   }, { passive: true });
+  window.addEventListener("pointerdown", (e) => {
+    if (e.pointerType === "touch") at = null;
+    else if (e.button === 0 && !ui && scene === "food") pourUntil = performance.now() + POUR_MS;
+  });
   window.addEventListener("scroll", () => { looked = 0; }, { passive: true });
   root.addEventListener("pointerleave", () => { at = null; });
   const tick = () => {
     requestAnimationFrame(tick);
-    if (at && performance.now() - looked > 100) {
-      ui = onUi(document.elementFromPoint(at[0], at[1]));
-      looked = performance.now();
+    const now = performance.now();
+    if (at && now - looked > 100) {
+      ui = uiCursor(document.elementFromPoint(at[0], at[1]));
+      looked = now;
     }
     const c = at && !ui ? sceneCursor(at[0], at[1]) : "";
-    if (c === shown) return;
-    shown = c;
-    if (c) root.dataset.cursor = c;
-    else delete root.dataset.cursor;
+    if (c !== scene) {
+      scene = c;
+      if (c) root.dataset.cursor = c;
+      else delete root.dataset.cursor;
+    }
+    if (!layer) return;
+    layer.classList.toggle("gone", !at);
+    const kind = at ? ui || c : drawn;
+    if (kind !== drawn) {
+      imgs.get(drawn)?.classList.remove("on");
+      imgs.get(kind)?.classList.add("on");
+      drawn = kind;
+    }
+    if (pouring !== now < pourUntil) {
+      pouring = !pouring;
+      imgs.get("food")!.style.setProperty("--tilt", `${DRAWN.food.tilt![pouring ? 1 : 0]}deg`);
+    }
   };
   requestAnimationFrame(tick);
 }

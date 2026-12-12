@@ -48,42 +48,53 @@ a { color: inherit; text-decoration: none; }
   --spring: cubic-bezier(.2, 1.5, .35, 1);
 }
 html { background: #1d7fe8; color: #fff; font-family: var(--ui); scroll-behavior: smooth; }
-/* Aqua gel cursors (sources: assets/cursor/*.svg); window title bars keep the arrow, as on XP */
+/* Cursors: Fugue icons doubled pixel for pixel (CC-BY 3.0, see assets/cursor/CREDITS.md); window title bars
+   keep the arrow, as on XP */
 html {
-  cursor: url("/assets/cursor/arrow.png") 4 3, default;
-  cursor: image-set(url("/assets/cursor/arrow.png") 1x, url("/assets/cursor/arrow@2x.png") 2x) 4 3, default;
+  cursor: url("/assets/cursor/arrow.png") 8 4, default;
+  cursor: image-set(url("/assets/cursor/arrow.png") 1x, url("/assets/cursor/arrow@2x.png") 2x) 8 4, default;
 }
 a, button, .counter .ok, .vol-pop input {
-  cursor: url("/assets/cursor/link.png") 11 2, pointer;
-  cursor: image-set(url("/assets/cursor/link.png") 1x, url("/assets/cursor/link@2x.png") 2x) 11 2, pointer;
+  cursor: url("/assets/cursor/link.png") 11 1, pointer;
+  cursor: image-set(url("/assets/cursor/link.png") 1x, url("/assets/cursor/link@2x.png") 2x) 11 1, pointer;
 }
 /* What a click on the scene would do there, set by script as html[data-cursor] (see "cursor" in page.ts):
-   plant on the sand, night on the sun, day on the moon, wish on a shooting star, bubbles in the water, a pinch
-   of flakes in the sky. Twemoji (CC-BY 4.0, see assets/cursor/CREDITS.md). */
+   plant on the sand, switch day and night on the sun or moon, wish on a shooting star, bubbles in the water,
+   food from the jar in the sky (tilted; the hotspot is its mouth). With a mouse and motion allowed the page
+   draws the cursor itself instead (.cursor below), so it can change smoothly. */
 html[data-cursor="shovel"] {
-  cursor: url("/assets/cursor/shovel.png") 2 28, pointer;
-  cursor: image-set(url("/assets/cursor/shovel.png") 1x, url("/assets/cursor/shovel@2x.png") 2x) 2 28, pointer;
+  cursor: url("/assets/cursor/shovel.png") 5 27, pointer;
+  cursor: image-set(url("/assets/cursor/shovel.png") 1x, url("/assets/cursor/shovel@2x.png") 2x) 5 27, pointer;
 }
-html[data-cursor="moon"] {
-  cursor: url("/assets/cursor/moon.png") 16 16, pointer;
-  cursor: image-set(url("/assets/cursor/moon.png") 1x, url("/assets/cursor/moon@2x.png") 2x) 16 16, pointer;
-}
-html[data-cursor="sun"] {
-  cursor: url("/assets/cursor/sun.png") 16 15, pointer;
-  cursor: image-set(url("/assets/cursor/sun.png") 1x, url("/assets/cursor/sun@2x.png") 2x) 16 15, pointer;
+html[data-cursor="time"] {
+  cursor: url("/assets/cursor/time.png") 16 16, pointer;
+  cursor: image-set(url("/assets/cursor/time.png") 1x, url("/assets/cursor/time@2x.png") 2x) 16 16, pointer;
 }
 html[data-cursor="wish"] {
-  cursor: url("/assets/cursor/wish.png") 22 20, pointer;
-  cursor: image-set(url("/assets/cursor/wish.png") 1x, url("/assets/cursor/wish@2x.png") 2x) 22 20, pointer;
+  cursor: url("/assets/cursor/wish.png") 29 5, pointer;
+  cursor: image-set(url("/assets/cursor/wish.png") 1x, url("/assets/cursor/wish@2x.png") 2x) 29 5, pointer;
 }
-html[data-cursor="bubbles"] {
-  cursor: url("/assets/cursor/bubbles.png") 9 9, pointer;
-  cursor: image-set(url("/assets/cursor/bubbles.png") 1x, url("/assets/cursor/bubbles@2x.png") 2x) 9 9, pointer;
+html[data-cursor="water"] {
+  cursor: url("/assets/cursor/water.png") 16 16, pointer;
+  cursor: image-set(url("/assets/cursor/water.png") 1x, url("/assets/cursor/water@2x.png") 2x) 16 16, pointer;
 }
-html[data-cursor="pinch"] {
-  cursor: url("/assets/cursor/pinch.png") 27 12, pointer;
-  cursor: image-set(url("/assets/cursor/pinch.png") 1x, url("/assets/cursor/pinch@2x.png") 2x) 27 12, pointer;
+html[data-cursor="food"] {
+  cursor: url("/assets/cursor/food.png") 23 6, pointer;
+  cursor: image-set(url("/assets/cursor/food.png") 1x, url("/assets/cursor/food@2x.png") 2x) 23 6, pointer;
 }
+/* The page-drawn cursor: the native one hidden everywhere, one image per cursor stacked at the pointer, each
+   placed and scaled about its hotspot (set by script); the one in use springs in as the last one shrinks away,
+   and the jar turns about its mouth (--tilt) */
+html.drawn-cursor, html.drawn-cursor * { cursor: none !important; }
+.cursor { position: fixed; left: 0; top: 0; z-index: 2147483000; pointer-events: none; will-change: transform; transition: opacity .15s; }
+.cursor.gone, html.screensaver .cursor { opacity: 0; }
+.cursor img {
+  position: absolute; width: 32px; height: 32px; image-rendering: pixelated; opacity: 0; scale: .3; rotate: var(--tilt, 0deg);
+  transition: opacity .1s, scale .12s ease-in, rotate .3s var(--spring);
+}
+.cursor img.on { opacity: 1; scale: 1; transition: opacity .08s, scale .22s var(--spring), rotate .3s var(--spring); }
+/* (a turned image looks better smoothed: its big pixels stay crisp-edged) */
+.cursor img.turns { image-rendering: auto; }
 /* Rotating decorations (orbiting bubbles) must never widen the page. */
 html, body { overflow-x: clip; }
 /* nothing on the page selects (clicks drop food, plant, drag windows; a selection would only get in the way) */
