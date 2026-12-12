@@ -501,7 +501,8 @@ export function createAquaGlass({ canvas, scene, look = {}, kinds = {}, sceneSca
   const addBurst = (x, y) => burstData.set([x, y + camera(), time, 1], (burstIdx++ % 8) * 4);
   window.addEventListener("pointerdown", (e) => {
     if (!clickBubbles || clickBubbles(e.clientX, e.clientY)) addBurst(e.clientX, e.clientY);
-    if (rip && (!rip.active || rip.active(e.clientX, e.clientY))) kick = [e.clientX, e.clientY, 1.4];
+    // a click stirs the water gently (script ripples, e.g. splashes, pass their own strength)
+    if (rip && (!rip.active || rip.active(e.clientX, e.clientY))) kick = [e.clientX, e.clientY, 0.45];
   });
 
   const reduced = matchMedia("(prefers-reduced-motion: reduce)");
@@ -549,7 +550,8 @@ export function createAquaGlass({ canvas, scene, look = {}, kinds = {}, sceneSca
       } else if (tmx > -999 && (!rip.active || rip.active(tmx, tmy))) {
         if (dropFrom) {
           seg = [dropFrom[0], dropFrom[1], tmx, tmy];
-          strength = Math.min(Math.hypot(tmx - dropFrom[0], tmy - dropFrom[1]) / 40, 1) * 0.1;
+          // the pointer's wake: barely there
+          strength = Math.min(Math.hypot(tmx - dropFrom[0], tmy - dropFrom[1]) / 40, 1) * 0.025;
         }
         dropFrom = [tmx, tmy];
       } else dropFrom = null;
