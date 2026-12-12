@@ -585,9 +585,12 @@ const foodColor = () => {
   for (const [c, w] of FOOD_COLORS) if ((r -= w) < 0) return c;
   return FOOD_COLORS[0][0];
 };
-// a pellet or flake (world px): in the air (falling with velocity vx, vy) or sinking in the water, wobbling
-// on phase ph. It lasts until it's eaten, reaches the sand, or is the oldest when MAX_PELLETS are out.
-interface Pellet { x: number; y: number; air: boolean; vx: number; vy: number; ph: number; color: string }
+// a pellet or flake (world px): in the air (falling with velocity vx, vy), sinking in the water (wobbling on
+// phase ph) or, from landed (sea clock ms), lying on the sand. It lasts until it's eaten, has lain there
+// REST_MS, or is the oldest when MAX_PELLETS are out.
+interface Pellet { x: number; y: number; air: boolean; vx: number; vy: number; ph: number; color: string; landed: number | null }
+// how long food lies on the sand for the fish to find, the last FADE_MS of it dissolving away
+const REST_MS = 8000, FADE_MS = 1000;
 const pellets: Pellet[] = [];
 let pointer: { x: number; y: number } | null = null;
 window.addEventListener("pointermove", (e) => { pointer = { x: e.clientX, y: e.clientY }; }, { passive: true });
@@ -596,7 +599,7 @@ document.documentElement.addEventListener("pointerleave", () => { pointer = null
 window.addEventListener("pointerup", (e) => { if (e.pointerType !== "mouse") pointer = null; });
 const dropFood = (x: number, y: number, air: boolean, vx = 0, vy = 0) => {
   if (pellets.length >= MAX_PELLETS) pellets.shift();
-  pellets.push({ x, y: y + camera(), air, vx, vy, ph: rand(0, 6.3), color: foodColor() });
+  pellets.push({ x, y: y + camera(), air, vx, vy, ph: rand(0, 6.3), color: foodColor(), landed: null });
 };
 // ---------- plants ----------
 // Clicking the sand plants something colourful that grows in and sways. The sea floor comfortably holds
@@ -942,9 +945,15 @@ const drawFish = (ctx: CanvasRenderingContext2D) => {
       }
       continue;
     }
+    if (p.landed !== null) {
+      if (now - p.landed > REST_MS) pellets.splice(i, 1);
+      continue;
+    }
     p.y += 22 * dt;
     p.x += Math.sin(t * 2 + p.ph) * 0.2;
-    if (p.y >= floorAt(p.x)) pellets.splice(i, 1);
+    // settles on the sand, sitting on its surface
+    const sand = floorAt(p.x) - 3;
+    if (p.y >= sand) { p.y = sand; p.landed = now; }
   }
 
   // plants sit behind the fish. Within the room they regrow and only get the odd nibble; past it the fish
@@ -1100,17 +1109,20 @@ const drawFish = (ctx: CanvasRenderingContext2D) => {
 
   // a pale halo behind each pellet (a stroke would be thinner than a scene pixel) keeps dark and blue
   // flakes readable against the water
+  // (food lying on the sand shrinks away over its last FADE_MS)
+  const left = (p: Pellet) => (p.landed === null ? 1 : Math.min(1, Math.max(0, (REST_MS - (now - p.landed)) / FADE_MS)));
   ctx.fillStyle = "rgb(255 255 255 / .9)";
   ctx.beginPath();
   for (const p of pellets) {
-    ctx.moveTo(p.x + 5.5, p.y - cam);
-    ctx.arc(p.x, p.y - cam, 5.5, 0, Math.PI * 2);
+    const r = 5.5 * left(p);
+    ctx.moveTo(p.x + r, p.y - cam);
+    ctx.arc(p.x, p.y - cam, r, 0, Math.PI * 2);
   }
   ctx.fill();
   for (const p of pellets) {
     ctx.fillStyle = p.color;
     ctx.beginPath();
-    ctx.arc(p.x, p.y - cam, 3.5, 0, Math.PI * 2);
+    ctx.arc(p.x, p.y - cam, 3.5 * left(p), 0, Math.PI * 2);
     ctx.fill();
   }
   ctx.fillStyle = "#e9fbff";
