@@ -27,6 +27,8 @@ interface SavedState {
   windows: { closed: boolean; dx: number; dy: number }[];
   // x, y, vx, vy, facing, plumpness (null when the fish was never placed)
   fish: ([x: number, y: number, vx: number, vy: number, face: number, fed: number] | null)[];
+  // baby fish: parent (index into the school), x, y, vx, vy, born (sea clock ms), bites, leaving (see Fry)
+  fry?: [parent: number, x: number, y: number, vx: number, vy: number, born: number, ate: number, leaving: number][];
   plants: Plant[];
   pellets: Pellet[];
 }
@@ -612,6 +614,8 @@ interface Fish extends FishSpec {
   awayY: number;
   awayUntil: number;
   chew: number;
+  // when it can next have a brood of fry (sea clock ms; see brood)
+  brood: number;
 }
 // each bite of food makes a fish 12% bigger, up to 60%; that wears off with a 45 s time constant
 const FED_STEP = 0.12, FED_MAX = 0.6, FED_TAU = 45;
@@ -620,6 +624,8 @@ const AWAY_SPEED = 130, AWAY_MS = 800, CHEW_MIN = 1800, CHEW_MAX = 2800;
 // (dx, dy) is the way it was going when it grabbed the food; mostly level, so it veers off rather than dives
 const gulp = (f: Fish, now: number, dx: number, dy: number) => {
   f.fed = Math.min(FED_MAX, f.fed + FED_STEP);
+  // a well-fed fish may have a brood (not mid-leap: fry are born in the water)
+  if (f.fed >= BROOD_FED && now >= f.brood && !f.leap && Math.random() < 0.5) brood(f, now);
   const d = Math.hypot(dx, dy * 0.5) || 1;
   f.awayX = dx / d;
   f.awayY = (dy * 0.5) / d;
@@ -649,7 +655,7 @@ const SCHOOL = [
   // a leap in progress or queued (see leapStep), else null
   leap: null,
   fed: 0, size: f.w,
-  awayX: 0, awayY: 0, awayUntil: 0, chew: 0,
+  awayX: 0, awayY: 0, awayUntil: 0, chew: 0, brood: 0,
 }));
 const speedScale = reduced ? 0.2 : 1;
 const WIGGLE = reduced ? 0 : (4 * Math.PI) / 180; // tail swing, ±4°
@@ -970,6 +976,85 @@ const drawFireflies = (ctx: CanvasRenderingContext2D, now: number, dt: number, c
     }
   }
 };
+// ---------- plane ----------
+// Now and then on a fair day a little propeller plane crosses the sky high above the hills, its propeller
+// spinning and small clouds puffing out behind it, with a distant drone panned along its way. Not at night
+// or in a storm; none with reduced motion. ?plane sends one every few seconds. Kenney's Tappy Plane (CC0, see
+// /assets/visitors/CREDITS.md); the sprites face right, three frames of the propeller each.
+const PLANE_COLORS = ["red", "green", "yellow"];
+const visitorImg = (name: string) => {
+  const img = new Image();
+  img.src = `/assets/visitors/${name}.png`;
+  return img;
+};
+const PLANES = Object.fromEntries(PLANE_COLORS.map((c) => [c, [1, 2, 3].map((n) => visitorImg(`plane-${c}-${n}`))]));
+const PUFFS = [visitorImg("puff-small"), visitorImg("puff-large")];
+// a crossing: from x0 (screen px) at t0 (sea clock ms), going dir (±1) at speed (px/s) at world height y,
+// bobbing on phase ph; w its width (px). hum is its drone while that plays; puffAt when the next puff comes.
+interface Plane { color: string; x0: number; t0: number; dir: number; speed: number; y: number; w: number; ph: number; hum: { stop(): void } | null; puffAt: number }
+// a puff of smoke (world px) let out at t0 (sea clock ms), drifting back at vx (px/s)
+interface Puff { x: number; y: number; t0: number; big: boolean; vx: number }
+let plane: Plane | null = null;
+const puffs: Puff[] = [];
+const PLANE_W = 58, PUFF_MS = 1800;
+const manyPlanes = new URLSearchParams(location.search).has("plane");
+let nextPlane = seaNow() + (manyPlanes ? 1500 : rand(20000, 60000));
+// where a plane is at `now` (screen x, world y) and how steeply it's climbing or diving (rad)
+const planeAt = (p: Plane, now: number) => {
+  const s = (now - p.t0) / 1000;
+  return { x: p.x0 + p.dir * p.speed * s, y: p.y + Math.sin(s * 1.4 + p.ph) * 7, pitch: Math.atan2(Math.cos(s * 1.4 + p.ph) * 7 * 1.4, p.speed) };
+};
+const drawPlane = (ctx: CanvasRenderingContext2D, now: number, cam: number, V: number, W: number) => {
+  if (!plane && now > nextPlane) {
+    nextPlane = now + (manyPlanes ? rand(4000, 8000) : rand(60000, 150000));
+    // only while the day sky is fair and in view
+    if (!reduced && night < 0.35 && weather.level < 0.5 && waterline() > V * 0.35) {
+      const dir = Math.random() < 0.5 ? 1 : -1, w = PLANE_W * rand(0.85, 1.1);
+      plane = { color: pick(PLANE_COLORS), x0: dir > 0 ? -w : W + w, t0: now, dir, speed: rand(70, 105), y: rand(V * 0.1, V * 0.26), w, ph: rand(0, 6.3), hum: null, puffAt: now };
+    }
+  }
+  // the puffs, behind the plane: growing, drifting back and up, fading
+  for (let i = puffs.length - 1; i >= 0; i--) {
+    const q = puffs[i], a = (now - q.t0) / PUFF_MS;
+    if (a >= 1) { puffs.splice(i, 1); continue; }
+    const img = PUFFS[q.big ? 1 : 0], w = (q.big ? 21 : 14) * (0.6 + a * 0.9);
+    if (!img.naturalWidth) continue;
+    const h = (w * img.naturalHeight) / img.naturalWidth;
+    ctx.globalAlpha = 0.85 * (1 - a);
+    ctx.drawImage(img, q.x + q.vx * a * (PUFF_MS / 1000) - w / 2, q.y - 6 * a - cam - h / 2, w, h);
+  }
+  ctx.globalAlpha = 1;
+  const p = plane;
+  if (!p) return;
+  const { x, y, pitch } = planeAt(p, now);
+  if (p.dir > 0 ? x - p.w > W : x + p.w < 0) {
+    p.hum?.stop();
+    plane = null;
+    return;
+  }
+  // its drone: started once sound can play (and again after a pause), quiet while the sea is paused
+  if (seaFrozenAt !== null) {
+    p.hum?.stop();
+    p.hum = null;
+  } else if (!p.hum) {
+    const exit = p.dir > 0 ? W + p.w : -p.w;
+    p.hum = sound?.drone({ from: x, to: exit, dur: Math.abs(exit - x) / p.speed }) ?? null;
+  }
+  if (now > p.puffAt) {
+    p.puffAt = now + rand(180, 320);
+    puffs.push({ x: x - p.dir * p.w * 0.55, y: y + p.w * 0.05, t0: now, big: Math.random() < 0.35, vx: -p.dir * rand(4, 12) });
+  }
+  const img = PLANES[p.color][((now / 50) | 0) % 3];
+  if (!img.naturalWidth) return;
+  const h = (p.w * img.naturalHeight) / img.naturalWidth;
+  ctx.save();
+  ctx.translate(x, y - cam);
+  ctx.scale(p.dir, 1);
+  ctx.rotate(pitch);
+  ctx.drawImage(img, -p.w / 2, -h / 2, p.w, h);
+  ctx.restore();
+};
+
 // the shooting star whose recent path (its tail and the last WISH_GRACE s) passes within 34 px of (x, y), as
 // an index into meteors; -1 if none
 const meteorNear = (x: number, y: number) => {
@@ -1511,6 +1596,114 @@ const drawGuest = (ctx: CanvasRenderingContext2D, layer: "back" | "front", now: 
   }
 };
 
+// ---------- fry ----------
+// A well-fed fish (plumped up to BROOD_FED) has a brood now and then, at most once every BROOD_GAP: a few
+// tiny fry drop from its belly, tumbling as they sink for DROP_MS, then right themselves and swim, keeping
+// near their parent, chasing food close by and darting from the pointer. They grow up over GROW_MS (each bite
+// brings that closer) to FRY_ADULT of their parent's size, and some while after swim off out of the tank.
+// ?fry starts a brood right away.
+// parent: index into SCHOOL; x, y world px; born (sea clock ms); ate: bites so far; ox, oy where it keeps by
+// its parent; spin how it tumbles as it drops (rad/s); leaving the way it swims off (±1), else 0
+interface Fry { parent: number; x: number; y: number; vx: number; vy: number; born: number; ate: number; ox: number; oy: number; spin: number; face: number; beat: number; leaving: number }
+const fry: Fry[] = [];
+const MAX_FRY = 12, BROOD_FED = 0.45, BROOD_GAP = 90000, DROP_MS = 1400, GROW_MS = 240000, FRY_BITE = 0.12;
+// (a newborn is FRY_MIN px wide: about four scene pixels, the least that still reads as a fish)
+const FRY_MIN = 13, FRY_ADULT = 0.7;
+// how grown up it is (0..1), and its width (px)
+const fryGrowth = (b: Fry, now: number) => Math.min(1, (now - b.born) / GROW_MS + b.ate * FRY_BITE);
+const frySize = (b: Fry, now: number) => FRY_MIN + (SCHOOL[b.parent].w * FRY_ADULT - FRY_MIN) * fryGrowth(b, now);
+// where a fry likes to keep by its parent (it trails a little behind and around it)
+const fryPlace = (w: number) => ({ ox: rand(-1.4, 1.4) * w, oy: rand(-0.5, 0.9) * w });
+const brood = (f: Fish, now: number) => {
+  const n = Math.min(Math.round(rand(3, 5)), MAX_FRY - fry.length);
+  if (n <= 0 || f.x === null) return;
+  f.brood = now + BROOD_GAP;
+  const parent = SCHOOL.indexOf(f);
+  for (let k = 0; k < n; k++) {
+    fry.push({
+      parent, x: f.x - f.face * f.size * 0.1 + rand(-6, 6), y: f.y + f.size * 0.15, vx: f.vx * 0.3 + rand(-25, 25), vy: rand(10, 40),
+      born: now, ate: 0, ...fryPlace(f.w), spin: rand(4, 9) * (Math.random() < 0.5 ? -1 : 1), face: f.face, beat: rand(0, 6.3), leaving: 0,
+    });
+  }
+  glass!.burst(f.x, f.y - camera());
+  for (let k = 0; k < n; k++) sound?.bubble({ x: f.x, f: rand(1500, 2600), gain: 0.05 * heard(f.y), delay: k * 0.07 });
+};
+let fryDemo = new URLSearchParams(location.search).has("fry");
+const drawFry = (ctx: CanvasRenderingContext2D, now: number, dt: number, cam: number, V: number, W: number) => {
+  if (fryDemo) {
+    const f = SCHOOL.find((s) => s.x !== null && s.x > 100 && s.x < W - 100 && !s.leap);
+    if (f) { brood(f, now); fryDemo = false; }
+  }
+  for (let i = fry.length - 1; i >= 0; i--) {
+    const b = fry[i], P = SCHOOL[b.parent], age = now - b.born, size = frySize(b, now);
+    let ax: number, ay: number, food: Pellet | null = null, best = 160;
+    if (age < DROP_MS) {
+      // dropping: slowing to a gentle sink
+      ax = -2 * b.vx;
+      ay = 2 * (35 - b.vy);
+    } else {
+      // grown up, it sets off on its own some while later (about 20 s on average)
+      if (!b.leaving && fryGrowth(b, now) >= 1 && Math.random() < dt / 20) b.leaving = b.face || 1;
+      if (b.leaving) {
+        ax = 3 * (b.leaving * 110 - b.vx);
+        ay = -2 * b.vy;
+      } else {
+        // food close by first, else its place by its parent (by the copy of the parent nearest it, since the
+        // school wraps around the screen)
+        for (const p of pellets) {
+          if (p.air) continue;
+          const d = Math.hypot(p.x - b.x, p.y - b.y);
+          if (d < best) { best = d; food = p; }
+        }
+        if (food) {
+          ax = 5 * (food.x - b.x) - 3 * b.vx;
+          ay = 5 * (food.y - b.y) - 3 * b.vy;
+        } else {
+          const span = W + P.w * 2, px = P.x === null ? b.x : P.x + span * Math.round((b.x - P.x) / span);
+          ax = 2.2 * (px + b.ox - b.x) - 2 * (b.vx - P.vx);
+          ay = 2.2 * (P.y + b.oy - b.y) - 2 * (b.vy - P.vy);
+        }
+      }
+      // keeping apart from the others, and darting from the pointer
+      for (const o of fry) {
+        if (o === b) continue;
+        const dx = b.x - o.x, dy = (b.y - o.y) * 1.6, d = Math.hypot(dx, dy), r = size * 1.1;
+        if (d < r && d > 0.01) { ax += (dx * 700 * (1 - d / r)) / d; ay += (dy * 700 * (1 - d / r)) / d; }
+      }
+      if (pointer) {
+        const dx = b.x - pointer.x, dy = b.y - cam - pointer.y, d = Math.hypot(dx, dy), r = FLEE_R * 0.7;
+        if (d < r && d > 0.1) { ax += (dx * 2200 * (1 - d / r)) / d; ay += (dy * 2200 * (1 - d / r)) / d; }
+      }
+    }
+    b.vx += ax * dt;
+    b.vy += ay * dt;
+    const sp = Math.hypot(b.vx, b.vy);
+    if (sp > 240) { b.vx *= 240 / sp; b.vy *= 240 / sp; }
+    b.x += b.vx * dt;
+    b.y += b.vy * dt;
+    if (b.leaving) {
+      if (b.x < -size * 2 || b.x > W + size * 2) { fry.splice(i, 1); continue; }
+    } else if (b.x > W + P.w) b.x -= W + P.w * 2;
+    else if (b.x < -P.w) b.x += W + P.w * 2;
+    // in the water, like the grown-ups
+    const ceil = V * 0.86 + size * 0.5, sand = floorAt(b.x) - size * 0.35;
+    if (b.y < ceil) { b.y = ceil; b.vy = Math.max(b.vy, 0); }
+    if (b.y > sand) { b.y = sand; b.vy = Math.min(b.vy, 0); }
+    if (food && best < size * 0.7 + 4) {
+      pellets.splice(pellets.indexOf(food), 1);
+      b.ate++;
+      sound?.bubble({ x: food.x, f: rand(900, 1300), gain: 0.08 * heard(food.y) });
+    }
+    if (Math.abs(b.vx) > 8) b.face = Math.sign(b.vx);
+    // a dropping fry tumbles, slowing as it rights itself; then it pitches with its climb like the others
+    const k = Math.min(1, age / DROP_MS);
+    const pitch = k < 1 ? b.spin * (age / 1000) * (1 - k) : Math.max(-0.6, Math.min(0.6, Math.atan2(b.vy, Math.abs(b.vx) + 1)));
+    b.beat += dt * (9 + sp / 25);
+    fishGlow(ctx, b.x, b.y - cam, size);
+    drawSprite(ctx, P.img, b.x, b.y - cam, size, b.face, pitch, Math.sin(b.beat) * WIGGLE * 1.6, (P.alpha ?? 1) * Math.min(1, age / 250));
+  }
+};
+
 const drawFish = (ctx: CanvasRenderingContext2D) => {
   const now = seaNow(), t = now / 1000, dt = Math.min(0.05, (now - lastFishFrame) / 1000);
   lastFishFrame = now;
@@ -1519,6 +1712,7 @@ const drawFish = (ctx: CanvasRenderingContext2D) => {
   drawWeather(ctx, now, dt, cam, V, W);
   drawMeteors(ctx, now, cam, V, W);
   drawFireflies(ctx, now, dt, cam, V, W);
+  drawPlane(ctx, now, cam, V, W);
 
   for (let i = pellets.length - 1; i >= 0; i--) {
     const p = pellets[i];
@@ -1695,6 +1889,7 @@ const drawFish = (ctx: CanvasRenderingContext2D) => {
     fishGlow(ctx, f.x, f.y - cam, f.size);
     drawSprite(ctx, f.img, f.x, f.y - cam, f.size, f.face, pitch, Math.sin(f.beat) * WIGGLE, f.alpha ?? 1);
   }
+  drawFry(ctx, now, dt, cam, V, W);
   drawGuest(ctx, "front", now, t, dt, cam, V, W);
 
   // crumbs from bitten plants drift and fade
@@ -2026,6 +2221,10 @@ if (saved) {
     const [x, y, vx, vy, face, fed] = was;
     Object.assign(f, { x: x * W, y: y * V, vx: vx * W, vy: vy * V, face, fed, size: f.w * (1 + fed) });
   });
+  for (const [parent, x, y, vx, vy, born, ate, leaving] of (saved.fry ?? []).slice(0, MAX_FRY)) {
+    if (!SCHOOL[parent]) continue;
+    fry.push({ parent, x: x * W, y: y * V, vx: vx * W, vy: vy * V, born, ate, ...fryPlace(SCHOOL[parent].w), spin: 0, face: Math.sign(vx) || 1, beat: rand(0, 6.3), leaving });
+  }
   for (const p of saved.plants.slice(0, MAX_PLANTS)) plants.push({ ...p, x: p.x * W });
   for (const p of saved.pellets.slice(-MAX_PELLETS)) pellets.push({ ...p, x: p.x * W, y: p.y * V, vx: p.vx * W, vy: p.vy * V });
 }
@@ -2044,6 +2243,7 @@ if (saved) {
         dy: parseFloat(w.style.getPropertyValue("--dy")) || 0,
       })),
       fish: SCHOOL.map((f) => (f.x === null ? null : [f.x / W, f.y / V, f.vx / W, f.vy / V, f.face, f.fed])),
+      fry: fry.map((b) => [b.parent, b.x / W, b.y / V, b.vx / W, b.vy / V, b.born, b.ate, b.leaving]),
       plants: plants.map((p) => ({ ...p, x: p.x / W })),
       pellets: pellets.map((p) => ({ ...p, x: p.x / W, y: p.y / V, vx: p.vx / W, vy: p.vy / V })),
     };

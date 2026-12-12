@@ -28,6 +28,7 @@ export type GrainOptions = { x?: number | null; n?: number; spread?: number; lo?
 export type SwishOptions = { x?: number | null; gain?: number; bus?: Bus; from?: number; to?: number; dur?: number };
 export type ChimeOptions = { x?: number | null; gain?: number; gap?: number; bus?: Bus; wet?: number; decay?: number; delay?: number };
 export type PadOptions = { gain?: number; attack?: number; hold?: number; release?: number; bus?: Bus; wet?: number; cutoff?: number };
+export type DroneOptions = { from: number; to: number; dur: number; gain?: number; f?: number; bus?: Bus };
 export type Sound = {
   play(name: string, options?: PlayOptions): void;
   bubble(options?: BubbleOptions): void;
@@ -35,6 +36,8 @@ export type Sound = {
   swish(options?: SwishOptions): void;
   chime(notes: number[], options?: ChimeOptions): void;
   pad(notes: number[], options?: PadOptions): void;
+  // a sound that goes on until it's done or stopped: null when it can't play (sound not started, muted)
+  drone(options: DroneOptions): { stop(): void } | null;
   bed(name: string, level: number): void;
   filter(bus: Bus, hz: number): void;
   send(bus: Bus, amount: number): void;
@@ -163,12 +166,13 @@ export function createSound({ base, shots, later = {}, beds, volume = 1, level: 
   });
 
   // (x in screen px) pans across the stereo field; `wet` adds extra reverb on top of the bus's send
+  const panOf = (x: number) => Math.max(-1, Math.min(1, (x / innerWidth) * 2 - 1)) * 0.7;
   const route = (node: AudioNode, x: number | null, bus: Bus, wet?: number) => {
     const ctx = node.context;
     let out = node;
     if (x != null) {
       const p = ctx.createStereoPanner();
-      p.pan.value = Math.max(-1, Math.min(1, (x / innerWidth) * 2 - 1)) * 0.7;
+      p.pan.value = panOf(x);
       out = out.connect(p);
     }
     out.connect(buses[bus].input);
@@ -297,6 +301,50 @@ export function createSound({ base, shots, later = {}, beds, volume = 1, level: 
     setTimeout(() => { lp.disconnect(); g.disconnect(); }, (end - t + 0.2) * 1000);
   };
 
+  // A distant propeller plane crossing from `from` to `to` (screen px) over `dur` s: a low buzz (two detuned
+  // saws through a low-pass) fluttering at the propeller's rate, panned along its way, loudest mid-screen and
+  // a touch higher in pitch as it comes than as it goes. It fades in, so it can start partway across.
+  const DRONE_STEPS = 48;
+  const drone = ({ from, to, dur, gain = 0.03, f = 86, bus = "air" }: DroneOptions) => {
+    const ctx = live();
+    if (!ctx || voices >= VOICES || dur <= 0.1) return null;
+    const t = ctx.currentTime, end = t + dur, mid = innerWidth / 2, dir = Math.sign(to - from) || 1;
+    const along = (i: number) => from + ((to - from) * i) / (DRONE_STEPS - 1);
+    const lp = ctx.createBiquadFilter(), flutter = ctx.createGain(), depth = ctx.createGain(), swell = ctx.createGain(), fade = ctx.createGain(), p = ctx.createStereoPanner(), lfo = ctx.createOscillator();
+    lp.type = "lowpass"; lp.frequency.value = 600;
+    flutter.gain.value = 0.65; depth.gain.value = 0.35;
+    lfo.frequency.value = 26;
+    lfo.connect(depth).connect(flutter.gain);
+    swell.gain.setValueCurveAtTime(Float32Array.from({ length: DRONE_STEPS }, (_, i) => gain * Math.sin(Math.PI * Math.max(0, Math.min(1, along(i) / innerWidth))) ** 1.5), t, dur);
+    fade.gain.setValueAtTime(0, t);
+    fade.gain.linearRampToValueAtTime(1, t + 0.4);
+    p.pan.setValueAtTime(panOf(from), t);
+    p.pan.linearRampToValueAtTime(panOf(to), end);
+    lp.connect(flutter).connect(swell).connect(fade).connect(p).connect(buses[bus].input);
+    const pitch = Float32Array.from({ length: DRONE_STEPS }, (_, i) => f * (1 + 0.03 * Math.max(-1, Math.min(1, ((mid - along(i)) * dir) / mid))));
+    const saws = [0, 9].map((cents) => {
+      const o = ctx.createOscillator();
+      o.type = "sawtooth";
+      o.detune.value = cents;
+      o.frequency.setValueCurveAtTime(pitch, t, dur);
+      o.connect(lp);
+      o.start(t);
+      o.stop(end + 0.05);
+      return o;
+    });
+    lfo.start(t);
+    lfo.stop(end + 0.05);
+    done(saws[0], saws[1], lfo, lp, flutter, depth, swell, fade, p);
+    return {
+      stop() {
+        const now = ctx.currentTime;
+        fade.gain.cancelScheduledValues(now);
+        fade.gain.setTargetAtTime(0, now, 0.12);
+        for (const o of [...saws, lfo]) try { o.stop(now + 0.6); } catch { /* already stopped */ }
+      },
+    };
+  };
+
   // Beds loop seamlessly by overlapping copies with equal-power crossfades, each starting at a random point
   // so the loop never repeats the same way. Both only run once the context exists and the bed has loaded.
   const XF = 4, CURVE = 64;
@@ -328,7 +376,7 @@ export function createSound({ base, shots, later = {}, beds, volume = 1, level: 
 
   const ramp = (param: AudioParam, value: number, tau: number) => param.setTargetAtTime(value, ctx!.currentTime, tau);
   return {
-    play, bubble, grains, swish, chime, pad,
+    play, bubble, grains, swish, chime, pad, drone,
     // a bed's level, 0..1 (eased)
     bed(name, level) {
       const b = bedState[name];
