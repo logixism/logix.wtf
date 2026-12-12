@@ -12,8 +12,7 @@ All [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/). Trimmed, fade
 | `splash-out-2.mp3` | [Water Splash](https://freesound.org/s/737234/) by qubodup |
 | `splash-out-3.mp3` | [Fishing Lure Plop Water](https://freesound.org/s/853279/) by el_boss |
 | `splash-in-1.mp3` | [Splash](https://freesound.org/s/398032/) by swordofkings128 |
-| `splash-in-2.mp3` | [small splash on water](https://freesound.org/s/391966/) by ssierra1202 |
-| `splash-in-3.mp3` | [water splash 2](https://freesound.org/s/398039/) by swordofkings128 |
+| `splash-in-2.mp3` | [water splash 2](https://freesound.org/s/398039/) by swordofkings128 |
 | `flake-1.mp3`, `flake-2.mp3`, `flake-3.mp3` | [Fine Water Drop](https://freesound.org/s/792927/), [Quick Water Droplet](https://freesound.org/s/792931/), [Slow Single Water Drop Splash](https://freesound.org/s/792932/) by qubodup |
 | `bubbles-1.mp3` … `bubbles-5.mp3` | slices of [Bubbles 001](https://freesound.org/s/539823/) by ristooooo1 |
 | `bubble-form.mp3` | [Underwater Bubbles Rising](https://freesound.org/s/882270/) by Qvantor |
