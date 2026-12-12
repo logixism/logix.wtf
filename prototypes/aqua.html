@@ -333,7 +333,8 @@ html[data-activity="idle"] .lcd-link { display: none; }
 .xp-close:focus-visible { outline: 2px dotted #fff; outline-offset: 2px; }
 /* Closing (script): the window shrinks into a bubble that sinks to the dock at the bottom of the screen and
    becomes the button that brings it back; the window's spot stays empty so nothing reflows. */
-.xp.closed { visibility: hidden; }
+/* a hidden window's backdrop blur still renders (seen in Chromium), so it goes too */
+.xp.closed { visibility: hidden; -webkit-backdrop-filter: none; backdrop-filter: none; }
 .float-bubble, .dock button {
   border-radius: 50%; display: grid; place-items: center; color: #fff;
   background: radial-gradient(circle at 32% 28%, #fff 0 7%, rgb(255 255 255 / .12) 30%, rgb(150 235 255 / .3) 70%, rgb(255 255 255 / .85) 100%);
