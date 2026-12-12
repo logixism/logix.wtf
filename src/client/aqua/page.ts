@@ -586,8 +586,8 @@ const foodColor = () => {
   return FOOD_COLORS[0][0];
 };
 // a pellet or flake (world px): in the air (falling with velocity vx, vy) or sinking in the water, wobbling
-// on phase ph; born is when it hit the water (sea clock ms)
-interface Pellet { x: number; y: number; air: boolean; vx: number; vy: number; ph: number; born: number; color: string }
+// on phase ph. It lasts until it's eaten, reaches the sand, or is the oldest when MAX_PELLETS are out.
+interface Pellet { x: number; y: number; air: boolean; vx: number; vy: number; ph: number; color: string }
 const pellets: Pellet[] = [];
 let pointer: { x: number; y: number } | null = null;
 window.addEventListener("pointermove", (e) => { pointer = { x: e.clientX, y: e.clientY }; }, { passive: true });
@@ -596,7 +596,7 @@ document.documentElement.addEventListener("pointerleave", () => { pointer = null
 window.addEventListener("pointerup", (e) => { if (e.pointerType !== "mouse") pointer = null; });
 const dropFood = (x: number, y: number, air: boolean, vx = 0, vy = 0) => {
   if (pellets.length >= MAX_PELLETS) pellets.shift();
-  pellets.push({ x, y: y + camera(), air, vx, vy, ph: rand(0, 6.3), born: seaNow(), color: foodColor() });
+  pellets.push({ x, y: y + camera(), air, vx, vy, ph: rand(0, 6.3), color: foodColor() });
 };
 // ---------- plants ----------
 // Clicking the sand plants something colourful that grows in and sways. The sea floor comfortably holds
@@ -925,7 +925,7 @@ const drawFish = (ctx: CanvasRenderingContext2D) => {
   const now = seaNow(), t = now / 1000, dt = Math.min(0.05, (now - lastFishFrame) / 1000);
   lastFishFrame = now;
   const V = innerHeight, W = innerWidth, wl = waterline(), cam = camera();
-  const top = V * 0.86 + 70, bottom = V * 1.78, floor = V * 1.84;
+  const top = V * 0.86 + 70, bottom = V * 1.78;
   drawWeather(ctx, now, dt, cam, V, W);
 
   for (let i = pellets.length - 1; i >= 0; i--) {
@@ -937,7 +937,6 @@ const drawFish = (ctx: CanvasRenderingContext2D) => {
       p.y += p.vy * dt;
       if (p.y >= V * 0.86) {
         p.air = false;
-        p.born = now;
         glass!.ripple(p.x, wl + 6, 0.5);
         sound?.play("flake", { x: p.x, gain: 0.12, rate: rand(1.3, 2), bus: "air", gap: 35 });
       }
@@ -945,7 +944,7 @@ const drawFish = (ctx: CanvasRenderingContext2D) => {
     }
     p.y += 22 * dt;
     p.x += Math.sin(t * 2 + p.ph) * 0.2;
-    if (p.y > floor || now - p.born > 15000) pellets.splice(i, 1);
+    if (p.y >= floorAt(p.x)) pellets.splice(i, 1);
   }
 
   // plants sit behind the fish. Within the room they regrow and only get the odd nibble; past it the fish
