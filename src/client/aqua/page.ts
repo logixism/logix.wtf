@@ -992,29 +992,57 @@ const drawVisitor = (ctx: CanvasRenderingContext2D, v: Pick<Visitor, "hue" | "ph
     ctx.restore();
   }
   if (m > 0.02) {
-    // the bell blooms as the wings fold; it pulses, and its tentacles trail and sway
-    const pulse = reduced ? 0.5 : 0.5 + 0.5 * Math.sin(t * 3.2 + v.phase);
-    const grow = 0.5 + 0.5 * m;
+    // a jellyfish: a domed bell with a scalloped skirt, a deeper inner dome and a gloss, two frilly arms and
+    // four thin trailing tentacles. It swims in beats, a quick squeeze (narrower, taller, a lift) and a slow
+    // relax. The bell blooms as the wings fold.
+    const c = reduced ? 0.3 : Math.pow(0.5 + 0.5 * Math.sin(t * 2.6 + v.phase), 3);
+    const grow = 0.5 + 0.5 * m, rx = 10 * (1 - 0.14 * c), ry = 9 * (1 + 0.12 * c), base = 2;
+    const sway = (i: number, k: number) => (reduced ? 0 : Math.sin(t * 3 + i * 1.7 + v.phase) * k);
     ctx.save();
     ctx.globalAlpha = alpha * m;
-    ctx.translate(0, -pulse * 2);
+    ctx.translate(0, -c * 2.5);
     ctx.scale(grow, grow);
-    ctx.strokeStyle = `hsl(${hue} 80% 82% / .85)`;
-    ctx.lineWidth = 1.4;
+    ctx.lineCap = "round";
+    ctx.strokeStyle = `hsl(${hue} 85% 80% / .8)`;
+    ctx.lineWidth = 1;
     ctx.beginPath();
-    for (let i = 0; i < 5; i++) {
-      const x0 = -6 + i * 3, len = 4 + 12 * m, sway = reduced ? 0 : Math.sin(t * 4 + i + v.phase) * 3;
-      ctx.moveTo(x0, 2);
-      ctx.quadraticCurveTo(x0 + sway, 2 + len / 2, x0 - sway * 0.5, 2 + len);
+    for (let i = 0; i < 4; i++) {
+      const x0 = (-0.75 + i * 0.5) * rx, len = (10 + 8 * m) * (1 + 0.15 * c);
+      ctx.moveTo(x0, base);
+      ctx.bezierCurveTo(x0 + sway(i, 3), base + len * 0.35, x0 - sway(i + 2, 3), base + len * 0.7, x0 + sway(i + 1, 2), base + len);
     }
     ctx.stroke();
-    ctx.fillStyle = `hsl(${hue} 85% 76% / .9)`;
+    ctx.strokeStyle = `hsl(${hue} 90% 66% / .95)`;
+    ctx.lineWidth = 2.6;
     ctx.beginPath();
-    ctx.ellipse(0, 2, 9 * (1 + 0.12 * pulse), 9 * (1 - 0.1 * pulse), 0, Math.PI, 0);
+    for (const s of [-1, 1]) {
+      const len = 8 + 7 * m;
+      ctx.moveTo(s * 1.8, base);
+      ctx.quadraticCurveTo(s * 1.8 + sway(s + 5, 2.5), base + len * 0.5, s * 1.2 - sway(s + 7, 2), base + len);
+    }
+    ctx.stroke();
+    // the dome, then the skirt's scallops back along the bottom
+    ctx.beginPath();
+    ctx.ellipse(0, base, rx, ry, 0, Math.PI, 0);
+    for (let i = 0; i < 4; i++) {
+      const x1 = rx - (i * rx) / 2, x2 = rx - ((i + 1) * rx) / 2;
+      ctx.quadraticCurveTo((x1 + x2) / 2, base + 2.4, x2, base);
+    }
     ctx.closePath();
+    const bell = ctx.createLinearGradient(0, base - ry, 0, base + 2);
+    bell.addColorStop(0, `hsl(${hue} 95% 86%)`);
+    bell.addColorStop(1, `hsl(${hue} 85% 62%)`);
+    ctx.fillStyle = bell;
     ctx.fill();
-    ctx.fillStyle = "rgb(255 255 255 / .55)";
-    ellipse(ctx, -3, -3, 3, 2, -0.4);
+    ctx.strokeStyle = `hsl(${hue} 70% 36%)`;
+    ctx.lineWidth = 1.2;
+    ctx.stroke();
+    ctx.fillStyle = `hsl(${hue} 90% 52% / .7)`;
+    ctx.beginPath();
+    ctx.ellipse(0, base, rx * 0.5, ry * 0.55, 0, Math.PI, 0);
+    ctx.fill();
+    ctx.fillStyle = "rgb(255 255 255 / .75)";
+    ellipse(ctx, -rx * 0.38, base - ry * 0.62, rx * 0.26, ry * 0.16, -0.5);
     ctx.fill();
     ctx.restore();
   }
@@ -1035,9 +1063,9 @@ const drawVisitors = (ctx: CanvasRenderingContext2D, cam: number, V: number, W: 
   const under = at.y + cam > S;
   mine.jelly += ((under ? 1 : 0) - mine.jelly) * Math.min(1, dt * 5);
   petBead.classList.toggle("under", under);
-  // (a jellyfish hangs below its middle, so it goes up as it turns into one)
+  // (a jellyfish trails below its middle, so it goes up as it turns into one)
   pet.clearRect(0, 0, 18, 18);
-  drawVisitor(pet, mine, 9, 9.5 - 3.5 * mine.jelly, t, 0, 1, 0.6);
+  drawVisitor(pet, mine, 9, 9.5 - 4 * mine.jelly, t, 0, 1, 0.55);
   for (const v of visitors.values()) {
     const alpha = v.gone !== null ? 1 - (now - v.gone) / 600 : Math.min(1, (now - v.born) / 600);
     if (v.gone !== null && alpha <= 0) { forget(v); continue; }
@@ -1054,7 +1082,8 @@ const drawVisitors = (ctx: CanvasRenderingContext2D, cam: number, V: number, W: 
     const off = sy < -40 || sy > V + 40;
     v.tag.hidden = off;
     if (!off) {
-      v.tag.style.transform = `translate(${v.x.toFixed(1)}px, ${(sy + 22 * CREATURE).toFixed(1)}px)`;
+      // (below its wings, or below a jellyfish's tentacles)
+      v.tag.style.transform = `translate(${v.x.toFixed(1)}px, ${(sy + (16 + 12 * v.jelly) * CREATURE).toFixed(1)}px)`;
       v.tag.style.opacity = alpha.toFixed(2);
     }
   }
