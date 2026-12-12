@@ -932,6 +932,49 @@ const drawMeteors = (ctx: CanvasRenderingContext2D, now: number, cam: number, V:
     ctx.fill();
   }
 };
+// ---------- fireflies ----------
+// From dusk on, fireflies drift over the hills (between the hilltops and the water), each blinking on its own
+// slow rhythm and drifting out of the pointer's way; they hide from the rain. None with reduced motion.
+// x, y world px, a heading (rad), v speed (px/s), next when its next flash starts (sea clock ms)
+interface Firefly { x: number; y: number; a: number; v: number; next: number }
+const fireflies: Firefly[] = [];
+const FLASH_MS = 650;
+// a flash, outside in: a wide halo that tints the grass, a glow, and a core three scene pixels across (smaller
+// ones the 3px pixelation smudges away); [radius px, alpha, colour]
+const FIREFLY_GLOW = [[18, 0.18, "170 255 90"], [9, 0.45, "215 255 120"], [4.5, 1, "250 255 200"]] as const;
+const drawFireflies = (ctx: CanvasRenderingContext2D, now: number, dt: number, cam: number, V: number, W: number) => {
+  const out = Math.min(1, Math.max(0, (night - 0.5) / 0.35)) * Math.max(0, 1 - weather.level * 1.6);
+  const lo = V * 0.6, hi = V * 0.83;
+  if (reduced || out < 0.01 || hi - cam < -20) return;
+  const n = Math.round(W / 90);
+  while (fireflies.length < n) fireflies.push({ x: rand(0, W), y: rand(lo, hi), a: rand(0, Math.PI * 2), v: rand(12, 28), next: now + rand(0, 3000) });
+  fireflies.length = n;
+  for (const f of fireflies) {
+    // a wandering heading, nudged back into the band and away from the pointer
+    f.a += rand(-3, 3) * dt;
+    let vx = Math.cos(f.a) * f.v, vy = Math.sin(f.a) * f.v * 0.6;
+    if (f.y < lo) vy += (lo - f.y) * 0.8;
+    else if (f.y > hi) vy -= (f.y - hi) * 0.8;
+    if (pointer) {
+      const dx = f.x - pointer.x, dy = f.y - cam - pointer.y, d = Math.hypot(dx, dy);
+      if (d < 90 && d > 0.1) { vx += (dx / d) * 110 * (1 - d / 90); vy += (dy / d) * 110 * (1 - d / 90); }
+    }
+    f.x += vx * dt;
+    f.y += vy * dt;
+    if (f.x < -20) f.x += W + 40;
+    else if (f.x > W + 20) f.x -= W + 40;
+    // a flash: up and down over FLASH_MS, then dark (but for a faint speck) for 1-4 s
+    if (now > f.next + FLASH_MS) f.next = now + rand(1000, 4000);
+    const e = Math.max(now >= f.next ? Math.sin((Math.PI * (now - f.next)) / FLASH_MS) : 0, 0.08) * out;
+    const x = f.x, y = f.y - cam;
+    for (const [r, a, rgb] of FIREFLY_GLOW) {
+      ctx.fillStyle = `rgb(${rgb} / ${(a * e).toFixed(3)})`;
+      ctx.beginPath();
+      ctx.arc(x, y, r, 0, Math.PI * 2);
+      ctx.fill();
+    }
+  }
+};
 // a click on (or near) a shooting star's streak: wish on it
 const wishAt = (x: number, y: number) => {
   const now = seaNow(), cam = camera();
@@ -1373,6 +1416,7 @@ const drawFish = (ctx: CanvasRenderingContext2D) => {
   const top = V * 0.86 + 70, bottom = V * 1.78;
   drawWeather(ctx, now, dt, cam, V, W);
   drawMeteors(ctx, now, cam, V, W);
+  drawFireflies(ctx, now, dt, cam, V, W);
 
   for (let i = pellets.length - 1; i >= 0; i--) {
     const p = pellets[i];
