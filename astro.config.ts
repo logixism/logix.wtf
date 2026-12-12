@@ -11,6 +11,9 @@ export default defineConfig({
   output: "server",
   adapter: node({
     mode: "standalone",
+    // The only bodies the site reads are the swarm's tiny position updates; anything bigger (a chunked body
+    // has no Content-Length to check) is refused rather than buffered (the adapter's default is 1 GiB).
+    bodySizeLimit: 4096,
   }),
   build: {
     // The site stylesheet is small and contains the complete initial layout.

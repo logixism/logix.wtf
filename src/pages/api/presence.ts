@@ -63,14 +63,17 @@ export function createPresenceEventStream(
   });
 }
 
+// (Astro sends HEAD here too, and drops the body unread: that would subscribe a stream nobody reads, forever)
 export const GET = (({ request }) =>
-  new Response(
-    createPresenceEventStream(getPresenceService(), request.signal),
-    {
-      headers: {
-        "Cache-Control": "no-cache, no-transform",
-        "Content-Type": "text/event-stream; charset=utf-8",
-        Connection: "keep-alive",
-      },
-    },
-  )) satisfies APIRoute;
+  request.method !== "GET"
+    ? new Response(null, { status: 405 })
+    : new Response(
+        createPresenceEventStream(getPresenceService(), request.signal),
+        {
+          headers: {
+            "Cache-Control": "no-cache, no-transform",
+            "Content-Type": "text/event-stream; charset=utf-8",
+            Connection: "keep-alive",
+          },
+        },
+      )) satisfies APIRoute;

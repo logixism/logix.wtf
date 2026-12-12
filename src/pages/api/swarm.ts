@@ -9,6 +9,8 @@ const encoder = new TextEncoder();
 const status = (code: number): Response => new Response(null, { status: code, headers: { "Cache-Control": "no-store" } });
 
 export const GET = (({ request, clientAddress, url }) => {
+  // (Astro sends HEAD here too, and drops the body unread: that would join a member nobody listens to)
+  if (request.method !== "GET") return status(405);
   if (!sameSite(request, url)) return status(403);
   const tab = url.searchParams.get("tab") ?? "";
   const joined = join(tab, url.searchParams.get("device") ?? "", clientKey(request, clientAddress));
