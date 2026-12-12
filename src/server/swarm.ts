@@ -25,18 +25,23 @@ const perAddress = new Map<string, number>();
 let dirty = false;
 let timer: ReturnType<typeof setInterval> | undefined;
 
-// everyone placed goes out to everyone, at most every TICK_MS and only when something changed
-const tick = (): void => {
-  if (!dirty) return;
-  dirty = false;
+// everyone placed, as an event
+const snapshot = (): string => {
   const placed: SwarmVisitor[] = [];
   for (const m of members.values()) {
     if (m.placed) placed.push([m.pub, m.name, Math.round(m.x * 1e4) / 1e4, Math.round(m.y * 1e4) / 1e4]);
   }
-  const chunk = `data: ${JSON.stringify(placed)}\n\n`;
+  return `data: ${JSON.stringify(placed)}\n\n`;
+};
+// it goes out to everyone at most every TICK_MS, and only when something changed
+const tick = (): void => {
+  if (!dirty) return;
+  dirty = false;
+  const chunk = snapshot();
   for (const m of members.values()) m.send(chunk);
 };
 
+// attach starts sending to the tab, beginning with where everyone is now (others may be holding still)
 export type Joined = { pub: string; name: string; attach(send: (chunk: string) => void): void };
 
 // null when the tab or device token is malformed, the tab is already here, or there's no room
@@ -61,6 +66,7 @@ export function join(tab: string, device: string, address: string): Joined | nul
     name: member.name,
     attach(send) {
       member.send = send;
+      send(snapshot());
     },
   };
 }
