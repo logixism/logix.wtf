@@ -156,13 +156,11 @@ body::after {
 .bead.green { --hi: #e2ffb8; --top: #8eea6c; --base: #138a2c; }
 .bead.pink { --hi: #ffe0f5; --top: #ff94d4; --base: #c4177c; }
 
-/* ---------- media player: silver Aqua player with a backlit LCD ---------- */
+/* ---------- media player: light glass with a backlit LCD ---------- */
 .wmp {
   --p: .3; position: relative; display: flex; align-items: center; gap: 16px; padding: 12px 14px 12px 16px; border-radius: 20px; color: #0a2a5e; font: 12px var(--ui);
-  background:
-    repeating-linear-gradient(90deg, rgb(255 255 255 / .06) 0 1px, rgb(40 70 110 / .025) 1px 3px),
-    linear-gradient(180deg, #fbfdff, #e0e8f1 46%, #cbd6e3 54%, #eef3f8);
-  box-shadow: inset 0 1px 0 #fff, inset 0 -1px 2px rgb(60 90 130 / .3), 0 0 0 1px rgb(70 100 140 / .4), 0 16px 36px rgb(0 30 90 / .4);
+  background: linear-gradient(180deg, rgb(255 255 255 / .95), rgb(228 241 253 / .92));
+  box-shadow: inset 0 1px 0 #fff, 0 0 0 1px rgb(100 150 210 / .3), 0 16px 36px rgb(0 30 90 / .4);
 }
 .wmp [hidden] { display: none !important; }
 .transport { flex: none; display: flex; align-items: center; gap: 7px; }
@@ -241,13 +239,22 @@ html[data-activity="idle"] .lcd-link { display: none; }
 .drum::after { content: ""; position: absolute; inset: 0; pointer-events: none; background: linear-gradient(rgb(0 0 0 / .8), transparent 30%, rgb(255 255 255 / .14) 48%, transparent 62%, rgb(0 0 0 / .8)); }
 .drum b { position: absolute; inset: 0 0 auto; display: grid; text-align: center; font: bold 24px/34px "Courier New", monospace; color: #f4f4f4; transition: translate 2.4s var(--spring); }
 .drum i { font-style: normal; }
-.counter .ok {
-  grid-column: 1 / -1; justify-self: center; min-width: 75px; padding: 3px 12px; border: 1px solid #003c74; border-radius: 3px;
-  font: 12px var(--ui); color: #000; background: linear-gradient(#fff, #ece9d8 85%, #d6d0c0); box-shadow: inset 0 -1px 0 #c9c3b3;
+.counter .ok { grid-column: 1 / -1; justify-self: center; }
+
+/* small glossy Aqua pill, like the certified badge: "Visit site", "Count me again" */
+.pill {
+  position: relative; overflow: hidden; display: inline-flex; align-items: center; gap: 4px; padding: 6px 15px; border: 0; border-radius: 999px;
+  color: #fff; font: bold 12px var(--title); text-shadow: 0 1px 2px rgb(0 40 120 / .8);
+  background: linear-gradient(180deg, #6cc8ff, #1a6fe8 55%, #3aa0ff);
+  box-shadow: inset 0 1px 0 rgb(255 255 255 / .9), inset 0 -6px 10px rgb(120 235 255 / .5), 0 3px 8px rgb(0 60 160 / .3);
+  transition: scale .3s var(--spring), filter .2s;
 }
-.counter .ok:hover { box-shadow: inset 0 2px 0 #ffd88a, inset 0 -2px 0 #f9b347, inset 2px 0 0 #fbc764, inset -2px 0 0 #fbc764; }
-.counter .ok:active { background: linear-gradient(#e3e0d2, #f4f2ea); }
-.counter .ok:focus-visible { outline: 1px dotted #000; outline-offset: -4px; }
+.pill::before { content: ""; position: absolute; left: 8%; right: 8%; top: 2px; height: 46%; border-radius: 999px; background: linear-gradient(rgb(255 255 255 / .85), rgb(255 255 255 / .1)); }
+.pill > * { position: relative; }
+.pill .icon { font-size: 15px; }
+.pill:hover, a:hover .pill { scale: 1.05; filter: brightness(1.08); }
+.pill:active { scale: .96; }
+.pill:focus-visible, a:focus-visible .pill { outline: 2px dotted #1a6fe8; outline-offset: 3px; }
 
 /* ---------- underwater desktop: every block is a window ---------- */
 .desktop { display: grid; grid-template-columns: repeat(12, minmax(0, 1fr)); gap: 3.5rem 1.5rem; align-items: start; }
@@ -346,28 +353,30 @@ html[data-activity="idle"] .lcd-link { display: none; }
    and starts bobbing (from rest) once the bubble lands, which also keeps the dock's bubbles out of step */
 .dock button.arriving { opacity: 0; pointer-events: none; animation: none; }
 .dock .icon { font-size: 22px; }
-.xp-body { display: flex; flex-direction: column; background: #ece9d8; }
-.xp-menu { display: flex; gap: 12px; padding: 3px 7px; border-bottom: 1px solid #c5c2b2; }
-.xp-addr { display: flex; align-items: center; gap: 6px; padding: 4px 6px; }
-.xp-addr > span { color: #555; }
-.field { flex: 1; min-width: 0; display: flex; align-items: center; gap: 4px; padding: 2px 4px; background: #fff; border: 1px solid #7f9db9; white-space: nowrap; overflow: hidden; }
-.field .icon { font-size: 13px; color: #1c6ce0; }
-.go-btn { display: flex; align-items: center; gap: 3px; }
-.go-btn i { width: 17px; height: 17px; border-radius: 3px; background: linear-gradient(#7ee07a, #1f9c2a); display: grid; place-items: center; }
-.go-btn i::before { content: ""; border: 5px solid transparent; border-left: 7px solid #fff; translate: 3px 0; }
+/* window contents: light frosted panels */
+.xp-body { display: flex; flex-direction: column; color: #0b2d5e; background: linear-gradient(180deg, rgb(255 255 255 / .95), rgb(230 244 255 / .92)); }
+/* browser windows: a URL pill with a green go bead, and the page as a card */
+.xp-addr { display: flex; align-items: center; gap: 8px; padding: 8px 8px 7px; }
+.field {
+  flex: 1; min-width: 0; display: flex; align-items: center; gap: 5px; padding: 5px 12px; border-radius: 999px; color: #2a4a75; white-space: nowrap; overflow: hidden;
+  background: linear-gradient(#f2f8ff, #fff); box-shadow: inset 0 1px 2px rgb(20 60 120 / .22), 0 0 0 1px rgb(100 150 210 / .35);
+}
+.field .icon { font-size: 14px; color: #2a9a3c; }
+.go-btn {
+  position: relative; flex: none; width: 26px; aspect-ratio: 1; border-radius: 50%; display: grid; place-items: center; color: #fff;
+  background: radial-gradient(circle at 50% 118%, #d6ffb8, transparent 58%), radial-gradient(circle at 50% 28%, #8eea6c, #138a2c 78%);
+  box-shadow: inset 0 -3px 6px rgb(0 0 0 / .12), 0 0 0 1px rgb(10 80 20 / .3), 0 2px 4px rgb(10 80 20 / .3);
+}
+.go-btn::before { content: ""; position: absolute; inset: 5% 18% 52%; border-radius: 50% 50% 42% 42%; background: linear-gradient(rgb(255 255 255 / .85), rgb(255 255 255 / .06)); }
+.go-btn .icon { position: relative; font-size: 17px; text-shadow: 0 1px 2px rgb(10 80 20 / .5); }
 .xp-page {
-  position: relative; display: flex; gap: 14px; align-items: flex-start; margin: 0 4px; padding: 16px 14px 14px; min-height: 9.5rem;
-  background: linear-gradient(#fff, #e3f1ff); border: 1px solid #7f9db9; text-decoration: none; color: inherit;
+  position: relative; display: flex; gap: 14px; align-items: flex-start; margin: 0 8px 8px; padding: 16px 14px 14px; min-height: 9.5rem; border-radius: 12px;
+  background: linear-gradient(#fff, #eef7ff); box-shadow: 0 0 0 1px rgb(100 150 210 / .25), 0 2px 6px rgb(0 40 120 / .08); text-decoration: none; color: inherit;
 }
 .xp-page .bead { width: 64px; font-size: 64px; }
 .xp-page h3 { margin: 2px 0 4px; font: bold 24px var(--title); color: #0b3a8a; }
-.xp-page p { margin: 0 0 10px; font-size: 13px; line-height: 1.4; color: #333; }
-.xp-page u { color: #0645ad; font-weight: bold; }
-.xp-page:hover u { color: #e46b00; }
+.xp-page p { margin: 0 0 12px; font-size: 13px; line-height: 1.4; color: #3a4e6b; }
 .xp-page .gh { position: absolute; top: 12px; right: 12px; color: #24292e; }
-.xp-status { display: flex; justify-content: space-between; align-items: center; padding: 3px 6px; font-size: 11px; }
-.xp-status span { display: inline-flex; align-items: center; gap: 3px; }
-.xp-status .icon { font-size: 13px; color: #1c6ce0; }
 .xp.reveal.in {
   animation: xpopen .9s var(--spring) var(--delay, 0s) forwards,
     drift-x var(--tx, 9s) ease-in-out infinite, drift-y var(--ty, 6s) ease-in-out infinite;
@@ -375,16 +384,15 @@ html[data-activity="idle"] .lcd-link { display: none; }
 @keyframes xpopen { 0% { opacity: 0; transform: scale(.55) translateY(30px); } 60% { opacity: 1; } 100% { opacity: 1; transform: none; } }
 
 /* ---------- socials: Messenger-style contact list ---------- */
-.msn .xp-body { background: linear-gradient(#fff 60%, #eaf2fd); }
-.msn-me { display: flex; align-items: center; gap: 12px; padding: 12px; background: linear-gradient(#d6e7ff, #f3f8ff); border-bottom: 1px solid #b9cfee; }
-.msn-pic { flex: none; width: 52px; aspect-ratio: 1; border-radius: 6px; object-fit: cover; border: 3px solid #5bd23c; box-shadow: 0 0 0 1px #2f8a1a, 0 2px 5px rgb(0 40 100 / .3); }
+.msn-me { display: flex; align-items: center; gap: 12px; padding: 12px; border-radius: inherit; border-bottom-left-radius: 0; border-bottom-right-radius: 0; background: linear-gradient(rgb(214 236 255 / .9), rgb(243 249 255 / .5)); border-bottom: 1px solid rgb(150 190 235 / .5); }
+.msn-pic { flex: none; width: 50px; aspect-ratio: 1; border-radius: 12px; object-fit: cover; box-shadow: 0 0 0 2px #fff, 0 0 0 4px #5bd23c, 0 3px 8px rgb(0 40 100 / .3); }
 .msn-me b { font-size: 14px; color: #0b2d6b; }
 .msn-me b small { font-weight: normal; color: #2f8a1a; }
 .msn-me i { display: block; margin-top: 2px; color: #5a6f8e; }
 .msn-group { display: flex; align-items: center; gap: 2px; padding: 8px 10px 2px; font-weight: bold; color: #1e3e8a; }
 .msn-group .icon { font-size: 16px; }
 .msn-list { display: grid; padding: 0 6px 10px; }
-.buddy { display: flex; align-items: center; gap: 10px; padding: 6px 8px; border-radius: 3px; color: #000; text-decoration: none; outline: none; }
+.buddy { display: flex; align-items: center; gap: 10px; padding: 6px 8px; border-radius: 10px; color: #0b2d5e; text-decoration: none; outline: none; transition: background .2s, box-shadow .2s; }
 .buddy .dot { flex: none; width: 11px; aspect-ratio: 1; border-radius: 50%; background: radial-gradient(circle at 35% 30%, #e0ffc8, #45c425 60%, #1d7a0c); box-shadow: 0 0 0 1px #1d6b0c; }
 .buddy .tile {
   --c1: #4aa8ff; --c3: #0a46b8;
@@ -396,9 +404,8 @@ html[data-activity="idle"] .lcd-link { display: none; }
 .tile.steam { --c1: #4f7bb0; --c3: #14213a; } .tile.roblox { --c1: #ff6a5e; --c3: #c10f1d; } .tile.discord { --c1: #8b98ff; --c3: #3f46d8; }
 .buddy b { font-size: 13px; }
 .buddy small { margin-left: 5px; font-size: 12px; color: #5a6f8e; }
-.buddy .go { margin-left: auto; font-weight: bold; color: #fff; opacity: 0; }
-.buddy:hover, .buddy:focus-visible { background: #316ac5; color: #fff; outline: 1px dotted #fff; outline-offset: -1px; }
-.buddy:hover small, .buddy:focus-visible small { color: #d6e4ff; }
+.buddy .go { margin-left: auto; font-weight: bold; color: #1a6fe8; opacity: 0; }
+.buddy:hover, .buddy:focus-visible { background: linear-gradient(rgb(205 234 255 / .95), rgb(165 214 255 / .75)); box-shadow: inset 0 1px 0 #fff, 0 0 0 1px rgb(90 150 220 / .35); }
 .buddy:hover .go, .buddy:focus-visible .go { opacity: 1; }
 
 /* cursor sparkles */
@@ -469,35 +476,29 @@ html[data-activity="idle"] .lcd-link { display: none; }
         <span class="mb-icon" aria-hidden="true">i</span>
         <p><b>Congratulations!</b>You are visitor number:</p>
         <div class="odo" data-odo="12481" aria-label="12,481 page views"></div>
-        <button class="ok" type="button">Count me again</button>
+        <button class="ok pill" type="button"><span>Count me again</span></button>
       </div>
     </article>
 
     <article class="xp w-proj p1 reveal">
       <div class="xp-title"><span class="icon">home</span><span class="t">This site - Microsoft Internet Explorer</span><button type="button" class="xp-close" aria-label="Close"></button></div>
       <div class="xp-body">
-        <div class="xp-menu"><span>File</span><span>Edit</span><span>View</span><span>Favorites</span><span>Help</span></div>
-        <div class="xp-addr"><span>Address</span><span class="field"><span class="icon">public</span>https://github.com/logixism/logix.wtf</span><span class="go-btn"><i></i>Go</span></div>
-        <a class="xp-page" href="https://github.com/logixism/logix.wtf" target="_blank" rel="noreferrer"><span class="bead"><span class="icon">home</span></span><span><h3>This site</h3><p>Small personal page</p><u>Visit site »</u></span><span class="gh" data-brand="github"></span></a>
-        <div class="xp-status"><span><span class="icon">description</span>Done</span><span><span class="icon">public</span>Internet</span></div>
+        <div class="xp-addr" aria-hidden="true"><span class="field"><span class="icon">lock</span>github.com/logixism/logix.wtf</span><span class="go-btn"><span class="icon">arrow_forward</span></span></div>
+        <a class="xp-page" href="https://github.com/logixism/logix.wtf" target="_blank" rel="noreferrer"><span class="bead"><span class="icon">home</span></span><span><h3>This site</h3><p>Small personal page</p><span class="pill"><span>Visit site</span><span class="icon">arrow_forward</span></span></span><span class="gh" data-brand="github"></span></a>
       </div>
     </article>
     <article class="xp w-proj p2 reveal" style="--delay:.12s">
       <div class="xp-title"><span class="icon">trending_up</span><span class="t">JBValues - Microsoft Internet Explorer</span><button type="button" class="xp-close" aria-label="Close"></button></div>
       <div class="xp-body">
-        <div class="xp-menu"><span>File</span><span>Edit</span><span>View</span><span>Favorites</span><span>Help</span></div>
-        <div class="xp-addr"><span>Address</span><span class="field"><span class="icon">public</span>https://jbvalues.com/</span><span class="go-btn"><i></i>Go</span></div>
-        <a class="xp-page" href="https://jbvalues.com/" target="_blank" rel="noreferrer"><span class="bead green"><span class="icon">trending_up</span></span><span><h3>JBValues</h3><p>The #1 value list for Roblox Jailbreak</p><u>Visit site »</u></span></a>
-        <div class="xp-status"><span><span class="icon">description</span>Done</span><span><span class="icon">public</span>Internet</span></div>
+        <div class="xp-addr" aria-hidden="true"><span class="field"><span class="icon">lock</span>jbvalues.com</span><span class="go-btn"><span class="icon">arrow_forward</span></span></div>
+        <a class="xp-page" href="https://jbvalues.com/" target="_blank" rel="noreferrer"><span class="bead green"><span class="icon">trending_up</span></span><span><h3>JBValues</h3><p>The #1 value list for Roblox Jailbreak</p><span class="pill"><span>Visit site</span><span class="icon">arrow_forward</span></span></span></a>
       </div>
     </article>
     <article class="xp w-proj p3 reveal" style="--delay:.24s">
       <div class="xp-title"><span class="icon">chat</span><span class="t">BloxChat - Microsoft Internet Explorer</span><button type="button" class="xp-close" aria-label="Close"></button></div>
       <div class="xp-body">
-        <div class="xp-menu"><span>File</span><span>Edit</span><span>View</span><span>Favorites</span><span>Help</span></div>
-        <div class="xp-addr"><span>Address</span><span class="field"><span class="icon">public</span>https://github.com/logixism/bloxchat</span><span class="go-btn"><i></i>Go</span></div>
-        <a class="xp-page" href="https://github.com/logixism/bloxchat" target="_blank" rel="noreferrer"><span class="bead pink"><span class="icon">chat</span></span><span><h3>BloxChat</h3><p>Roblox chat client that bypasses age verification</p><u>Visit site »</u></span></a>
-        <div class="xp-status"><span><span class="icon">description</span>Done</span><span><span class="icon">public</span>Internet</span></div>
+        <div class="xp-addr" aria-hidden="true"><span class="field"><span class="icon">lock</span>github.com/logixism/bloxchat</span><span class="go-btn"><span class="icon">arrow_forward</span></span></div>
+        <a class="xp-page" href="https://github.com/logixism/bloxchat" target="_blank" rel="noreferrer"><span class="bead pink"><span class="icon">chat</span></span><span><h3>BloxChat</h3><p>Roblox chat client that bypasses age verification</p><span class="pill"><span>Visit site</span><span class="icon">arrow_forward</span></span></span></a>
       </div>
     </article>
 
