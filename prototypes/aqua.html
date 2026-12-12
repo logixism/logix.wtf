@@ -181,6 +181,10 @@ body::after {
 .tbtn.big:hover { scale: 1.06; }
 .tbtn.big:active { scale: .94; }
 .tbtn.big:focus-visible { outline: 2px dotted #0a46b8; outline-offset: 3px; }
+/* screensaver (script): after a minute idle the page fades away and the view drifts through the aquarium */
+.desk, .dock { transition: opacity 1.2s; }
+html.screensaver .desk, html.screensaver .dock { opacity: 0; pointer-events: none; }
+html.screensaver, html.screensaver * { cursor: none !important; }
 /* the media player's pause button freezes the sea (script); every CSS animation holds still with it */
 html.sea-frozen *, html.sea-frozen *::before, html.sea-frozen *::after { animation-play-state: paused !important; }
 .lcd {
@@ -743,7 +747,13 @@ vec3 scene(vec2 p){
 }
 `;
 
-const progress = () => scrollY / Math.max(1, document.documentElement.scrollHeight - innerHeight);
+// How far down the scene the view is (0 = sky, 1 = sea floor): the scroll position, or during the
+// screensaver a slow drift through the water (blended in and out; see the screensaver section).
+const scrollProgress = () => scrollY / Math.max(1, document.documentElement.scrollHeight - innerHeight);
+const progress = () => {
+  const b = saverBlend(), p = scrollProgress();
+  return b ? p + (saverView() - p) * b : p;
+};
 const camera = () => progress() * innerHeight * 0.95;
 const waterline = () => innerHeight * 0.86 - camera();
 // the sea floor at x, in world px (mirrors floorY in the shader)
@@ -756,6 +766,51 @@ const smooth = (a, b, x) => { const k = Math.min(1, Math.max(0, (x - a) / (b - a
 // clock, which skips the time the sea spent frozen by the media player's pause button.
 let seaFrozenAt = null, seaLost = 0;
 const seaNow = () => (seaFrozenAt ?? performance.now()) - seaLost;
+
+// ---------- screensaver ----------
+// After a minute without input the page fades away, the cursor hides and the view drifts slowly through the
+// aquarium, from just under the surface down to the sea floor and back. Any input brings it all back; the
+// click that wakes it does nothing else. Skipped with reduced motion.
+const IDLE_MS = 60000, SAVER_FADE = 3000;
+const saver = { on: false, from: 0, to: 0, edge: -Infinity };
+// 0..1, eased over SAVER_FADE from wherever it was when it last switched
+const saverBlend = () => saver.from + (saver.to - saver.from) * smooth(0, 1, (performance.now() - saver.edge) / SAVER_FADE);
+const saverView = () => 0.55 - 0.3 * Math.cos((seaNow() / 1000) * 0.05);
+if (!reduced) {
+  let idle, at = null, swallow = false;
+  const set = (on) => {
+    if (on === saver.on) return;
+    Object.assign(saver, { on, from: saverBlend(), to: on ? 1 : 0, edge: performance.now() });
+    document.documentElement.classList.toggle("screensaver", on);
+  };
+  const awake = () => {
+    set(false);
+    clearTimeout(idle);
+    idle = setTimeout(() => set(true), IDLE_MS);
+  };
+  addEventListener("pointermove", (e) => {
+    // a still mouse can report tiny moves; it has to really move to wake the page
+    if (saver.on && at && Math.hypot(e.clientX - at[0], e.clientY - at[1]) < 4) return;
+    at = [e.clientX, e.clientY];
+    awake();
+  }, { passive: true });
+  addEventListener("pointerdown", (e) => {
+    if (saver.on) {
+      e.stopPropagation();
+      e.preventDefault();
+      swallow = true;
+    }
+    awake();
+  }, { capture: true });
+  addEventListener("click", (e) => {
+    if (!swallow) return;
+    swallow = false;
+    e.stopPropagation();
+    e.preventDefault();
+  }, { capture: true });
+  for (const type of ["keydown", "wheel", "touchstart", "scroll"]) addEventListener(type, awake, { passive: true, capture: true });
+  awake();
+}
 
 // ---------- day and night ----------
 // Clicking the sun sets it and brings the night (moon, stars, aurora, glowing plankton); clicking the moon
