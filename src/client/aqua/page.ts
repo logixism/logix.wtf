@@ -807,6 +807,40 @@ const plantAt = (x: number) => {
   sound?.bubble({ x, f: rand(350, 450), gain: 0.1, delay: 0.05 });
   sound?.chime(PLANT_NOTES[kind], { x, gain: 0.05, gap: 0.07, bus: "water", wet: 0.45, decay: 1.2, delay: 0.08 });
 };
+// A click on a plant pulls it up: a puff of sand, and it floats up and away, tumbling a little and fading over
+// PULL_MS. (A fish on its way to graze on it just finds it gone.) The desktop menu's "Clear all plants" pulls
+// every one, a few at a time.
+interface Pulled { p: Plant; t0: number; spin: number }
+const pulled: Pulled[] = [];
+const PULL_MS = 1400;
+// the plant under (x, y) (screen px), if any: above the sand within its height, and within a few px of its stem
+// (wider for a bushy one); the nearest by its stem
+const plantUnder = (x: number, y: number) => {
+  const now = seaNow(), wy = y + camera();
+  let best: Plant | null = null, near = Infinity;
+  for (const p of plants) {
+    const base = floorAt(p.x), h = p.h * plantScale(p, now), d = Math.abs(x - p.x);
+    if (d < Math.max(12, h * 0.3) && wy < base + 6 && wy > base - h && d < near) { best = p; near = d; }
+  }
+  return best;
+};
+const pullUp = (p: Plant, delay = 0) => {
+  plants.splice(plants.indexOf(p), 1);
+  pulled.push({ p, t0: seaNow() + delay, spin: rand(-1, 1) });
+  stat("pulled");
+  const base = floorAt(p.x);
+  setTimeout(() => {
+    crumbs(p.x, base - 2, "#e2cf98", 8);
+    sound?.play("sand", { x: p.x, gain: 0.4, rate: rand(1.25, 1.45), bus: "water" });
+    sound?.bubble({ x: p.x, f: rand(500, 700), gain: 0.07 });
+  }, delay);
+};
+// a click on a plant
+const pullAt = (x: number, y: number) => {
+  const p = plantUnder(x, y);
+  if (p) pullUp(p);
+  return !!p;
+};
 // pops in over 1.2s with a little overshoot, then shrinks as it's eaten
 const plantScale = (p: Plant, now: number) => {
   const k = Math.min(1, (now - p.born) / 1200) - 1;
@@ -818,10 +852,12 @@ const crumbs = (x: number, y: number, color: string, n: number) => {
   for (let i = 0; i < n; i++) bits.push({ x, y, color, vx: rand(-30, 30), vy: rand(-30, 10), t0: seaNow(), life: rand(0.6, 1.2) });
 };
 
-const drawPlant = (ctx: CanvasRenderingContext2D, p: Plant, t: number, now: number, cam: number) => {
+// (alpha: how solid it's drawn, for one floating away)
+const drawPlant = (ctx: CanvasRenderingContext2D, p: Plant, t: number, now: number, cam: number, alpha = 1) => {
   const s = plantScale(p, now);
   if (s <= 0.01) return;
   ctx.save();
+  ctx.globalAlpha = alpha;
   ctx.translate(p.x, floorAt(p.x) - cam + 3);
   ctx.scale(s, s);
   if (night > 0.05) {
@@ -829,10 +865,10 @@ const drawPlant = (ctx: CanvasRenderingContext2D, p: Plant, t: number, now: numb
     const r = p.h * 0.75, cy = -p.h * 0.45, glow = ctx.createRadialGradient(0, cy, 0, 0, cy, r);
     glow.addColorStop(0, p.light);
     glow.addColorStop(1, `${p.light}00`);
-    ctx.globalAlpha = 0.4 * smooth(0.3, 0.85, night);
+    ctx.globalAlpha = alpha * 0.4 * smooth(0.3, 0.85, night);
     ctx.fillStyle = glow;
     ctx.fillRect(-r, cy - r, 2 * r, 2 * r);
-    ctx.globalAlpha = 1;
+    ctx.globalAlpha = alpha;
   }
   ctx.lineCap = ctx.lineJoin = "round";
   if (p.kind === "kelp") {
@@ -1584,7 +1620,7 @@ const DRAWN: Record<string, { img: string; hx: number; hy: number; tilt?: [numbe
 const LINKISH = "a, button, .counter .ok, .vol-pop input, .cheat input, .cheat select";
 const sceneCursor = (x: number, y: number) =>
   meteorNear(x, y) >= 0 ? "wish"
-  : boatHit(x, y) || gullAt(x, y) >= 0 ? "link"
+  : boatHit(x, y) || gullAt(x, y) >= 0 || plantUnder(x, y) ? "link"
   : onSkyBody(x, y) ? "time"
   : y + camera() > floorAt(x) - 6 ? "shovel"
   : y > waterline() ? "water"
@@ -1677,6 +1713,7 @@ window.addEventListener("pointerdown", (e) => {
     }
     return;
   }
+  if (pullAt(x, e.clientY)) return;
   if (e.clientY + camera() > floorAt(x) - 6) { plantAt(x); return; }
   if (e.clientY > waterline()) {
     dropFood(x, e.clientY, false);
@@ -2302,6 +2339,18 @@ const drawFish = (ctx: CanvasRenderingContext2D, matte: () => CanvasRenderingCon
   // (the crab before the plants, so it can hide behind them)
   drawCrab(ctx, now, dt, cam, W);
   for (const p of plants) drawPlant(ctx, p, t, now, cam);
+  // pulled-up plants rising away from the sand
+  for (let i = pulled.length - 1; i >= 0; i--) {
+    const u = pulled[i], a = (now - u.t0) / PULL_MS;
+    if (a >= 1) { pulled.splice(i, 1); continue; }
+    const k = Math.max(0, a), rise = 90 * k * (0.6 + k), base = floorAt(u.p.x) - cam;
+    ctx.save();
+    ctx.translate(u.p.x, base - rise);
+    ctx.rotate(u.spin * 0.7 * k);
+    ctx.translate(-u.p.x, -base);
+    drawPlant(ctx, u.p, t, now, cam, 1 - k * k);
+    ctx.restore();
+  }
   const grace = excess ? Math.max(3000, 12000 - excess * 1000) : 15000;
   const grazeRate = excess ? 0.1 * (1 + excess / 3) : 0.02, bite = excess ? 0.25 * (1 + excess / 6) : 0.15;
 
@@ -2862,7 +2911,7 @@ if (sound) {
   const FOOD: [StatKey[], string, string][] = [[["fishFed"], "Eaten by fish", "fish"], [["crabFed", "gullFed"], "By the crab and gulls", "others"], [["dissolved"], "Went to waste", "waste"]];
   const ROWS: [string, [StatKey, string][]][] = [
     ["Feeding", [["flakes", "Food dropped"], ["fishFed", "Bites by fish"], ["crabFed", "Snapped up by the crab"], ["gullFed", "Taken by the gulls"]]],
-    ["Things you did", [["bubbles", "Bubbles blown"], ["plants", "Plants planted"], ["flips", "Days and nights turned"], ["wishes", "Wishes made"], ["horns", "Boat horns honked"], ["gulls", "Seagulls bothered"]]],
+    ["Things you did", [["bubbles", "Bubbles blown"], ["plants", "Plants planted"], ["pulled", "Plants pulled up"], ["flips", "Days and nights turned"], ["wishes", "Wishes made"], ["horns", "Boat horns honked"], ["gulls", "Seagulls bothered"]]],
     ["Things you saw", [["leaps", "Fish leaps"], ["broods", "Broods of fry"], ["stars", "Shooting stars"], ["planes", "Planes"], ["boats", "Boats"], ["visitors", "Rare visitors"]]],
   ];
   const num = (n: number) => Math.round(n).toLocaleString("en-US");
@@ -2958,11 +3007,12 @@ if (sound) {
     const m = (menu = document.createElement("div"));
     m.className = "xp-menu";
     m.setAttribute("role", "menu");
-    m.innerHTML = `<button type="button" role="menuitem" data-act="refresh">Refresh</button><hr><button type="button" role="menuitem" data-act="props">Properties</button>`;
+    m.innerHTML = `<button type="button" role="menuitem" data-act="refresh">Refresh</button><hr><button type="button" role="menuitem" data-act="clear"${plants.length ? "" : " disabled"}>Clear all plants</button><hr><button type="button" role="menuitem" data-act="props">Properties</button>`;
     m.addEventListener("click", (ev) => {
       const act = targetOf(ev).closest<HTMLElement>("[data-act]")?.dataset.act;
       closeMenu();
       if (act === "refresh") location.reload();
+      else if (act === "clear") [...plants].forEach((p, i) => pullUp(p, i * 70));
       else if (act === "props") toggle(true);
     });
     document.body.append(m);

@@ -377,7 +377,8 @@ button.tbtn[aria-pressed="false"] { color: #98a6b8; }
   border: 1px solid #a7a6aa; background: #fff; box-shadow: 2px 2px 3px rgb(0 0 0 / .35); font: 12px var(--ui);
 }
 .xp-menu button { padding: 3px 20px; border: 0; color: #000; font: inherit; text-align: left; background: none; }
-.xp-menu button:is(:hover, :focus-visible) { color: #fff; background: #316ac5; outline: none; }
+.xp-menu button:is(:hover, :focus-visible):not(:disabled) { color: #fff; background: #316ac5; outline: none; }
+.xp-menu button:disabled { color: #aca899; }
 .xp-menu hr { margin: 3px 1px; border: 0; border-top: 1px solid #aca899; }
 /* screensaver (script): after a minute idle the page fades away and the view drifts through the aquarium */
 .desk, .dock { transition: opacity 1.2s; }

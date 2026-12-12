@@ -4,7 +4,7 @@
 // many visits (one a browser session) and the time you've spent here while the page was in view.
 
 export const STAT_KEYS = [
-  "flakes", "fishFed", "crabFed", "gullFed", "dissolved", "bubbles", "plants", "flips", "wishes", "horns", "gulls",
+  "flakes", "fishFed", "crabFed", "gullFed", "dissolved", "bubbles", "plants", "pulled", "flips", "wishes", "horns", "gulls",
   "leaps", "broods", "planes", "boats", "stars", "visitors",
 ] as const;
 export type StatKey = (typeof STAT_KEYS)[number];
