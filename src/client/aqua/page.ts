@@ -1222,7 +1222,8 @@ const ISLE_IMG = visitorImg("island"), GULL_IMGS = [visitorImg("gull-1"), visito
 // (under the palm's trunk, levelled); the sprite's width (px), height / width, and how far down it the
 // waterline runs. Gulls are GULL_H px tall.
 const ISLE_SAND = [0.97, 0.882, 0.819, 0.768, 0.731, 0.701, 0.679, 0.661, 0.649, 0.648, 0.647, 0.646, 0.646, 0.657, 0.675, 0.697, 0.723, 0.76, 0.808, 0.871, 0.97];
-const ISLE_W = 190, ISLE_ASPECT = 271 / 226, ISLE_SINK = 0.9, GULL_H = 36, GULL_ASPECT = 122 / 155;
+// (deep enough that the sprite's flat bottom stays under even a storm's troughs)
+const ISLE_W = 190, ISLE_ASPECT = 271 / 226, ISLE_SINK = 0.87, ISLE_STEP = 6, GULL_H = 36, GULL_ASPECT = 122 / 155;
 // where the island is (world px): left edge, size and the sprite's top
 const isleBox = () => {
   const W = innerWidth, w = Math.min(ISLE_W, W * 0.32), h = w * ISLE_ASPECT;
@@ -1319,14 +1320,18 @@ const drawIsland = (ctx: CanvasRenderingContext2D, now: number, dt: number, cam:
   // small waves lapping at its shores
   if (!reduced && now > lapAt) {
     lapAt = now + rand(700, 1300);
-    glass!.ripple(b.x0 + b.w * pick([0.07, 0.93]), sea + 6, 0.07);
+    const x = b.x0 + b.w * pick([0.07, 0.93]);
+    glass!.ripple(x, surfaceAt(x) - cam + 6, 0.07);
   }
-  // above the waterline in full; below it faint, as if seen through the water
+  // above the water in full; below it faint, as if seen through it. The cut follows the surface as it rolls
+  // (sampled every ISLE_STEP px), so a trough bares more of the shore rather than leaving it hanging.
   for (const under of [false, true]) {
     ctx.save();
     ctx.beginPath();
-    if (under) ctx.rect(b.x0, sea, b.w, b.h);
-    else ctx.rect(b.x0, b.top - cam - 10, b.w, sea - (b.top - cam) + 10);
+    const y0 = under ? b.top - cam + b.h + 10 : b.top - cam - 10, x1 = b.x0 + b.w + ISLE_STEP;
+    ctx.moveTo(b.x0 - ISLE_STEP, y0);
+    for (let x = b.x0 - ISLE_STEP; x < x1 + ISLE_STEP; x += ISLE_STEP) ctx.lineTo(x, surfaceAt(x) - cam);
+    ctx.lineTo(x1 + ISLE_STEP, y0);
     ctx.clip();
     ctx.globalAlpha = under ? 0.3 : 1;
     drawLit(ctx, ISLE_IMG, b.x0, b.top - cam, b.w, b.h, n);
