@@ -29,6 +29,7 @@ export const DEFAULTS = {
   sparkles: 1,
   screensaver: 60,
   filter: 0,
+  bloom: 100,
 };
 export type SettingKey = keyof typeof DEFAULTS;
 
@@ -53,6 +54,7 @@ export const SETTINGS: Setting[] = [
   { key: "rainbowSec", group: "Sky", label: "A rainbow lasts", min: 10, max: 300, step: 10, unit: "s" },
   { key: "fireflies", group: "Sky", label: "Fireflies", min: 0, max: 4, step: 0.25, unit: "×" },
   { key: "filter", group: "Display", label: "Filter", min: 0, max: FILTERS.length - 1, step: 1, options: FILTERS },
+  { key: "bloom", group: "Display", label: "Bloom", min: 0, max: 200, step: 10, unit: "%" },
   { key: "pixel", group: "Display", label: "Pixel size", min: 1, max: 6, step: 1, unit: "px", reload: true },
   { key: "colours", group: "Display", label: "Colour levels", min: 2, max: 32, step: 1, reload: true },
   { key: "drawnCursor", group: "Display", label: "Animated cursor", min: 0, max: 1, step: 1, toggle: true, reload: true },

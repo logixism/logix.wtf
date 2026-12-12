@@ -235,7 +235,7 @@ document.querySelectorAll<HTMLElement>(".xp").forEach((win, i) => {
   document.body.insertAdjacentHTML("beforeend", `<svg width="0" height="0" class="dither-defs" aria-hidden="true">${filter("dither", tile, 8)}</svg>`);
   // The windows follow the scene's filter (html[data-filter], see aqua.css): the Bayer dither for the dithered
   // ones, the blue-noise one for blue noise, none for the smooth ones.
-  const NAMES = ["bayer", "blue", "clean", "palette", "glow", "crt", "halftone"];
+  const NAMES = ["bayer", "blue", "clean", "palette", "crt", "halftone"];
   let blue = false;
   const follow = () => {
     document.documentElement.dataset.filter = NAMES[cfg.filter];
@@ -2065,8 +2065,9 @@ const glass: AquaGlass | undefined = createAquaGlass({
   scene,
   uniforms: { u_progress: progress, u_night: nightLevel, u_rain: rainLevel, u_flash: flashLevel, u_rainbow: rainbowLevel },
   sprites: drawFish,
-  // scene pixels of cfg.pixel css px (3), ordered-dithered to cfg.colours levels per channel (8)
-  dither: { size: atStart.pixel, levels: atStart.colours, mode: () => cfg.filter },
+  // scene pixels of cfg.pixel css px (3), glowing by cfg.bloom, finished with cfg.filter (ordered-dithered to
+  // cfg.colours levels per channel, 8)
+  dither: { size: atStart.pixel, levels: atStart.colours, mode: () => cfg.filter, glow: () => cfg.bloom / 100 },
   // ripples and bubble clouds live in the scene, which scrolls by camera() (shader: progress*V*.95)
   camera,
   // ripples only start below the waterline (shader WL = V*.86)

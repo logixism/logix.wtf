@@ -517,7 +517,7 @@ html[data-activity="idle"] .lcd-link { display: none; }
 /* the windows follow the scene's filter (html[data-filter], script): blue-noise grain, or none for the smooth
    filters */
 html[data-filter="blue"] .xp > * { filter: url(#dither-blue); }
-html:is([data-filter="clean"], [data-filter="glow"], [data-filter="crt"], [data-filter="halftone"]) .xp > * { filter: none; }
+html:is([data-filter="clean"], [data-filter="crt"], [data-filter="halftone"]) .xp > * { filter: none; }
 /* Windows rest translucent over the water and come forward when used. filter: opacity() rather than
    opacity, which the reveal animation holds at 1. Only where hover exists, so touch keeps them solid. */
 @media (hover: hover) {
