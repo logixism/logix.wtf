@@ -120,6 +120,7 @@ precision highp float;
 uniform vec2 u_sceneRes;
 uniform vec2 u_cell;    // css px covered by one scene pixel
 uniform sampler2D u_sprites; // script-drawn sprite layer, one texel per scene pixel
+uniform sampler2D u_matte;   // where sprites that shouldn't glow are (its alpha), the same size
 uniform float u_spritesOn;
 out vec4 o;
 ${HELPERS}
@@ -127,11 +128,15 @@ ${scene}
 void main(){
   vec2 p = vec2(gl_FragCoord.x, u_sceneRes.y-gl_FragCoord.y)*u_cell;
   vec3 c = max(scene(p), 0.);
+  // (alpha: how much the pixel may glow, for the bloom pass)
+  float glows = 1.;
   if(u_spritesOn > .5){
-    vec4 s = texelFetch(u_sprites, ivec2(gl_FragCoord.x, u_sceneRes.y - gl_FragCoord.y), 0);
+    ivec2 at = ivec2(gl_FragCoord.x, u_sceneRes.y - gl_FragCoord.y);
+    vec4 s = texelFetch(u_sprites, at, 0);
     c = mix(c, s.rgb, s.a);
+    glows = 1. - texelFetch(u_matte, at, 0).a;
   }
-  o = vec4(min(c, 1.), 1.);
+  o = vec4(min(c, 1.), glows);
 }
 `;
 
@@ -178,7 +183,7 @@ void main(){
 `;
 
 // The bloom: the bright parts of the scene blurred wide (32 taps on a spiral, at scene resolution, so it stays
-// cheap).
+// cheap), less where the scene pass's alpha says a matte sprite is.
 const BLOOM_FS = /* glsl */ `#version 300 es
 precision highp float;
 uniform sampler2D u_scene;
@@ -189,9 +194,9 @@ void main(){
   vec3 acc = vec3(0.); float wsum = 0.;
   for(int i = 0; i < 32; i++){
     float a = float(i)*2.39996, r = sqrt(float(i) + .5)/sqrt(32.)*12.;
-    vec3 c = texture(u_scene, uv + vec2(cos(a), sin(a))*r/u_res).rgb;
+    vec4 s = texture(u_scene, uv + vec2(cos(a), sin(a))*r/u_res);
     float w = exp(-r*r/70.);
-    acc += c*smoothstep(.62, 1., dot(c, vec3(.3,.59,.11)))*w;
+    acc += s.rgb*smoothstep(.62, 1., dot(s.rgb, vec3(.3,.59,.11)))*s.a*w;
     wsum += w;
   }
   o = vec4(acc/wsum, 1.);
@@ -324,7 +329,7 @@ export type AquaGlassOptions = {
   uniforms?: Record<string, () => number>;
   camera?: () => number;
   ripples?: { active?: (x: number, y: number) => boolean } | null;
-  sprites?: ((ctx: CanvasRenderingContext2D) => void) | null;
+  sprites?: ((ctx: CanvasRenderingContext2D, matte: () => CanvasRenderingContext2D) => void) | null;
   clickBubbles?: ((x: number, y: number) => boolean) | null;
 };
 
@@ -336,8 +341,10 @@ export type AquaGlassOptions = {
 // `dither` makes the scene pixel art: { size: css px per scene pixel (snapped to whole device px), levels:
 // colours per channel, mode: the filter (see FILTERS), glow: the bloom's strength }. Scene pixels glow a
 // little and are drawn crisp and, by default, ordered-dithered.
-// `sprites(ctx)` draws over the scene every frame, before dithering, into a 2D canvas at scene resolution
-// whose transform maps css px (so sprites pixelate and dither with the scene).
+// `sprites(ctx, matte)` draws over the scene every frame, before dithering, into a 2D canvas at scene
+// resolution whose transform maps css px (so sprites pixelate and dither with the scene). `matte()` gives a
+// second such canvas (cleared the first time it's asked for in a frame, and only uploaded then) where sprites
+// that shouldn't glow draw their silhouettes: its alpha holds the bloom back there.
 // `clickBubbles(x, y)` decides whether a click there releases bubbles (default: everywhere).
 // Returns { ripple(x, y, strength?), burst(x, y), freeze(on) }: kick the ripple field (a no-op without
 // ripples), release a cloud of rising bubbles as a click does, or stop / restart the scene's clock and ripples
@@ -376,8 +383,22 @@ export function createAquaGlass({ canvas, scene, dither, uniforms = {}, camera =
   // CPU-backed: the canvas is tiny and uploaded every frame; a GPU canvas would need a readback per upload.
   const spriteCtx = spriteCanvas?.getContext("2d", { willReadFrequently: true });
   const spriteTex = sprites && gl.createTexture();
-  if (sprites) {
-    gl.bindTexture(gl.TEXTURE_2D, spriteTex);
+  const matteCanvas = sprites && document.createElement("canvas");
+  const matteCtx = matteCanvas?.getContext("2d", { willReadFrequently: true });
+  const matteTex = sprites && gl.createTexture();
+  // whether the matte was drawn on this frame and the last (an unused one is cleared once, then left alone)
+  let matteNow = false, matteThen = false;
+  const matte = () => {
+    if (!matteNow) {
+      matteNow = true;
+      matteCtx!.setTransform(1, 0, 0, 1, 0, 0);
+      matteCtx!.clearRect(0, 0, sw, sh);
+      matteCtx!.setTransform(1 / cellX, 0, 0, 1 / cellY, 0, 0);
+    }
+    return matteCtx!;
+  };
+  for (const t of sprites ? [spriteTex, matteTex] : []) {
+    gl.bindTexture(gl.TEXTURE_2D, t);
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.NEAREST);
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.NEAREST);
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
@@ -397,9 +418,13 @@ export function createAquaGlass({ canvas, scene, dither, uniforms = {}, camera =
     sw = Math.max(2, Math.ceil(cssW / cellX));
     sh = Math.max(2, Math.ceil(cssH / cellY));
     if (sprites) {
-      spriteCanvas!.width = sw;
-      spriteCanvas!.height = sh;
-      spriteCtx!.imageSmoothingQuality = "high";
+      spriteCanvas!.width = matteCanvas!.width = sw;
+      spriteCanvas!.height = matteCanvas!.height = sh;
+      spriteCtx!.imageSmoothingQuality = matteCtx!.imageSmoothingQuality = "high";
+      // (an empty matte until something draws in it)
+      gl.bindTexture(gl.TEXTURE_2D, matteTex);
+      gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, sw, sh, 0, gl.RGBA, gl.UNSIGNED_BYTE, null);
+      matteThen = false;
     }
     gl.bindTexture(gl.TEXTURE_2D, tex);
     gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, sw, sh, 0, gl.RGBA, gl.UNSIGNED_BYTE, null);
@@ -515,10 +540,18 @@ export function createAquaGlass({ canvas, scene, dither, uniforms = {}, camera =
       spriteCtx!.setTransform(1, 0, 0, 1, 0, 0);
       spriteCtx!.clearRect(0, 0, sw, sh);
       spriteCtx!.setTransform(1 / cellX, 0, 0, 1 / cellY, 0, 0);
-      sprites(spriteCtx!);
+      matteNow = false;
+      sprites(spriteCtx!, matte);
       gl.activeTexture(gl.TEXTURE2);
       gl.bindTexture(gl.TEXTURE_2D, spriteTex);
       gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, spriteCanvas!);
+      gl.activeTexture(gl.TEXTURE5);
+      gl.bindTexture(gl.TEXTURE_2D, matteTex);
+      if (matteNow || matteThen) {
+        if (!matteNow) matte();
+        gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, matteCanvas!);
+      }
+      matteThen = matteNow;
       gl.activeTexture(gl.TEXTURE0);
     }
 
@@ -542,6 +575,7 @@ export function createAquaGlass({ canvas, scene, dither, uniforms = {}, camera =
     gl.uniform2f(sl.u_sceneRes, sw, sh);
     gl.uniform2f(sl.u_cell, cellX, cellY);
     gl.uniform1i(sl.u_sprites, 2);
+    gl.uniform1i(sl.u_matte, 5);
     gl.uniform1f(sl.u_spritesOn, sprites ? 1 : 0);
     gl.uniform2f(sl.u_res, cssW, cssH);
     gl.uniform1f(sl.u_time, time);

@@ -1222,8 +1222,9 @@ const ISLE_IMG = visitorImg("island"), GULL_IMGS = [visitorImg("gull-1"), visito
 // (under the palm's trunk, levelled); the sprite's width (px), height / width, and how far down it the
 // waterline runs. Gulls are GULL_H px tall.
 const ISLE_SAND = [0.97, 0.882, 0.819, 0.768, 0.731, 0.701, 0.679, 0.661, 0.649, 0.648, 0.647, 0.646, 0.646, 0.657, 0.675, 0.697, 0.723, 0.76, 0.808, 0.871, 0.97];
-// (deep enough that the sprite's flat bottom stays under even a storm's troughs)
-const ISLE_W = 190, ISLE_ASPECT = 271 / 226, ISLE_SINK = 0.87, ISLE_STEP = 6, GULL_H = 36, GULL_ASPECT = 122 / 155;
+// (deep enough that the sprite's flat bottom stays under even a storm's troughs); ISLE_MATTE is how much of
+// the bloom the island and its gulls hold back
+const ISLE_W = 190, ISLE_ASPECT = 271 / 226, ISLE_SINK = 0.87, ISLE_STEP = 6, ISLE_MATTE = 0.8, GULL_H = 36, GULL_ASPECT = 122 / 155;
 // where the island is (world px): left edge, size and the sprite's top
 const isleBox = () => {
   const W = innerWidth, w = Math.min(ISLE_W, W * 0.32), h = w * ISLE_ASPECT;
@@ -1306,7 +1307,7 @@ const landOnIsle = (p: Pellet, now: number) => {
   sound?.play("flake", { x: p.x, gain: 0.06, rate: rand(0.8, 1), bus: "air", gap: 35 });
   return true;
 };
-const drawIsland = (ctx: CanvasRenderingContext2D, now: number, dt: number, cam: number, V: number) => {
+const drawIsland = (ctx: CanvasRenderingContext2D, matte: () => CanvasRenderingContext2D, now: number, dt: number, cam: number, V: number) => {
   if (!cfg.island) {
     gulls.length = isleCrumbs.length = 0;
     gullBoxes = [];
@@ -1324,18 +1325,25 @@ const drawIsland = (ctx: CanvasRenderingContext2D, now: number, dt: number, cam:
     glass!.ripple(x, surfaceAt(x) - cam + 6, 0.07);
   }
   // above the water in full; below it faint, as if seen through it. The cut follows the surface as it rolls
-  // (sampled every ISLE_STEP px), so a trough bares more of the shore rather than leaving it hanging.
+  // (sampled every ISLE_STEP px), so a trough bares more of the shore rather than leaving it hanging. The part
+  // above the water goes on the matte too, so its pale sand and leaves don't glow like the sky does.
+  const m = matte();
+  m.globalAlpha = ISLE_MATTE;
   for (const under of [false, true]) {
+    const cut = new Path2D(), y0 = under ? b.top - cam + b.h + 10 : b.top - cam - 10, x1 = b.x0 + b.w + ISLE_STEP;
+    cut.moveTo(b.x0 - ISLE_STEP, y0);
+    for (let x = b.x0 - ISLE_STEP; x < x1 + ISLE_STEP; x += ISLE_STEP) cut.lineTo(x, surfaceAt(x) - cam);
+    cut.lineTo(x1 + ISLE_STEP, y0);
     ctx.save();
-    ctx.beginPath();
-    const y0 = under ? b.top - cam + b.h + 10 : b.top - cam - 10, x1 = b.x0 + b.w + ISLE_STEP;
-    ctx.moveTo(b.x0 - ISLE_STEP, y0);
-    for (let x = b.x0 - ISLE_STEP; x < x1 + ISLE_STEP; x += ISLE_STEP) ctx.lineTo(x, surfaceAt(x) - cam);
-    ctx.lineTo(x1 + ISLE_STEP, y0);
-    ctx.clip();
+    ctx.clip(cut);
     ctx.globalAlpha = under ? 0.3 : 1;
     drawLit(ctx, ISLE_IMG, b.x0, b.top - cam, b.w, b.h, n);
     ctx.restore();
+    if (under) continue;
+    m.save();
+    m.clip(cut);
+    m.drawImage(ISLE_IMG, b.x0, b.top - cam, b.w, b.h);
+    m.restore();
   }
   // crumbs on the sand, fading out over their last FADE_MS
   for (let i = isleCrumbs.length - 1; i >= 0; i--) {
@@ -1401,12 +1409,16 @@ const drawIsland = (ctx: CanvasRenderingContext2D, now: number, dt: number, cam:
     // a step every 140 ms while walking, with a little bob; asleep, a slow breath
     const walking = g.state === "walk", frame = walking ? ((now / 140) | 0) % 2 : 0;
     const bob = walking ? Math.abs(Math.sin(now / 140 * Math.PI)) * 1.2 : 0, breath = asleep ? 1 + Math.sin(now / 900 + g.fx * 20) * 0.02 : 1;
-    ctx.save();
-    ctx.translate(x, y - lift - bob);
-    ctx.scale(g.face > 0 ? -1 : 1, breath);
-    ctx.rotate(-dip);
-    drawLit(ctx, GULL_IMGS[frame], -gw / 2, -GULL_H, gw, GULL_H, n);
-    ctx.restore();
+    // (and its silhouette on the matte: white gulls would glow too)
+    for (const c of [ctx, m]) {
+      c.save();
+      c.translate(x, y - lift - bob);
+      c.scale(g.face > 0 ? -1 : 1, breath);
+      c.rotate(-dip);
+      if (c === ctx) drawLit(ctx, GULL_IMGS[frame], -gw / 2, -GULL_H, gw, GULL_H, n);
+      else c.drawImage(GULL_IMGS[frame], -gw / 2, -GULL_H, gw, GULL_H);
+      c.restore();
+    }
     gullBoxes.push([x - gw / 2 - 4, y - lift - GULL_H - 4, gw + 8, GULL_H + 8]);
   }
 };
@@ -2135,7 +2147,7 @@ const drawFry = (ctx: CanvasRenderingContext2D, now: number, dt: number, cam: nu
   }
 };
 
-const drawFish = (ctx: CanvasRenderingContext2D) => {
+const drawFish = (ctx: CanvasRenderingContext2D, matte: () => CanvasRenderingContext2D) => {
   const now = seaNow(), t = now / 1000, dt = Math.min(0.05, (now - lastFishFrame) / 1000);
   lastFishFrame = now;
   const V = innerHeight, W = innerWidth, cam = camera();
@@ -2144,7 +2156,7 @@ const drawFish = (ctx: CanvasRenderingContext2D) => {
   drawMeteors(ctx, now, cam, V, W);
   drawFireflies(ctx, now, dt, cam, V, W);
   drawPlane(ctx, now, cam, V, W);
-  drawIsland(ctx, now, dt, cam, V);
+  drawIsland(ctx, matte, now, dt, cam, V);
   drawBoat(ctx, now, dt, cam, V, W);
 
   for (let i = pellets.length - 1; i >= 0; i--) {
