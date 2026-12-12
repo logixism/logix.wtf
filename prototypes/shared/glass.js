@@ -288,7 +288,8 @@ void main(){
 `.replace("TAU_C", "6.28318");
 
 // One step of the 2D wave equation; r = height now, g = height last step.
-// Drops are stamped along the pointer's path since the previous frame.
+// Drops are stamped along the pointer's path since the previous frame. With u_step 0 (frozen) the field only
+// shifts with the camera and keeps its waves as they are.
 const RIPPLE_FS = /* glsl */ `#version 300 es
 precision highp float;
 uniform sampler2D u_prev;
@@ -296,6 +297,7 @@ uniform vec2 u_simRes, u_res;
 uniform vec4 u_seg;
 uniform vec2 u_drop;
 uniform float u_shift;
+uniform float u_step;
 out vec4 o;
 void main(){
   vec2 e = 1./u_simRes;
@@ -303,6 +305,7 @@ void main(){
   vec2 c = texture(u_prev, uv).rg;
   float n = texture(u_prev, uv+vec2(e.x,0.)).r + texture(u_prev, uv-vec2(e.x,0.)).r
           + texture(u_prev, uv+vec2(0.,e.y)).r + texture(u_prev, uv-vec2(0.,e.y)).r;
+  if(u_step < .5){ o = vec4(c, 0., 1.); return; }
   float h = (n*.5 - c.g) * .975;
   vec2 p = vec2(gl_FragCoord.x, u_simRes.y-gl_FragCoord.y)*e*u_res;
   vec2 pa = p-u_seg.xy, ba = u_seg.zw-u_seg.xy;
@@ -379,8 +382,9 @@ function program(gl, fs) {
 // `sprites(ctx)` draws over the scene every frame, before dithering, into a 2D canvas at scene resolution
 // whose transform maps css px (so sprites pixelate and dither with the scene).
 // `clickBubbles(x, y)` decides whether a click there releases bubbles (default: everywhere).
-// Returns { ripple(x, y, strength?), burst(x, y) }: kick the ripple field (a no-op without ripples) or release
-// a cloud of rising bubbles, as a click does; returns undefined without WebGL2.
+// Returns { ripple(x, y, strength?), burst(x, y), freeze(on) }: kick the ripple field (a no-op without
+// ripples), release a cloud of rising bubbles as a click does, or stop / restart the scene's clock and ripples
+// (a frozen scene still scrolls); returns undefined without WebGL2.
 export function createAquaGlass({ canvas, scene, look = {}, kinds = {}, sceneScale = 0.5, uniforms = {}, camera = () => 0, ripples = null, dither = null, sprites = null, clickBubbles = null }) {
   const gl = canvas.getContext("webgl2", { antialias: false, alpha: false, powerPreference: "high-performance" });
   if (!gl) {
@@ -501,12 +505,12 @@ export function createAquaGlass({ canvas, scene, look = {}, kinds = {}, sceneSca
   });
 
   const reduced = matchMedia("(prefers-reduced-motion: reduce)");
-  let last = performance.now();
+  let last = performance.now(), frozen = false;
 
   function frame(now) {
     const dt = Math.min(0.05, (now - last) / 1000);
     last = now;
-    time += dt * (reduced.matches ? 0.25 : 1);
+    if (!frozen) time += dt * (reduced.matches ? 0.25 : 1);
     resize();
 
     mx += (tmx - mx) * Math.min(1, dt * 10);
@@ -538,7 +542,11 @@ export function createAquaGlass({ canvas, scene, look = {}, kinds = {}, sceneSca
       const shift = -(cam - lastCam) / cssH;
       lastCam = cam;
       let seg = [-1e4, -1e4, -1e4, -1e4], strength = 0, radius = 10;
-      if (tmx > -999 && (!rip.active || rip.active(tmx, tmy))) {
+      if (frozen) {
+        // still water: no drops while frozen, and no long trail when it thaws
+        dropFrom = null;
+        kick = null;
+      } else if (tmx > -999 && (!rip.active || rip.active(tmx, tmy))) {
         if (dropFrom) {
           seg = [dropFrom[0], dropFrom[1], tmx, tmy];
           strength = Math.min(Math.hypot(tmx - dropFrom[0], tmy - dropFrom[1]) / 40, 1) * 0.1;
@@ -563,6 +571,7 @@ export function createAquaGlass({ canvas, scene, look = {}, kinds = {}, sceneSca
       gl.uniform4fv(rl.u_seg, seg);
       gl.uniform2f(rl.u_drop, strength, radius);
       gl.uniform1f(rl.u_shift, shift);
+      gl.uniform1f(rl.u_step, frozen ? 0 : 1);
       gl.drawArrays(gl.TRIANGLES, 0, 3);
       simIdx = 1 - simIdx;
       gl.bindTexture(gl.TEXTURE_2D, simTex[simIdx]);
@@ -638,5 +647,8 @@ export function createAquaGlass({ canvas, scene, look = {}, kinds = {}, sceneSca
       if (rip) kick = [x, y, strength];
     },
     burst: addBurst,
+    freeze(on) {
+      frozen = on;
+    },
   };
 }

@@ -172,12 +172,17 @@ body::after {
   box-shadow: inset 0 1px 0 #fff, 0 0 0 1px rgb(60 90 130 / .45), 0 2px 4px rgb(0 30 80 / .2);
 }
 .tbtn.big {
-  width: 54px; font-size: 32px; color: #fff;
+  width: 54px; font-size: 32px; color: #fff; border: 0; padding: 0; transition: scale .3s var(--spring);
   background: radial-gradient(circle at 50% 120%, #8ff6ff, transparent 55%), radial-gradient(circle at 50% 30%, #6fc4ff, #0a46b8);
   box-shadow: inset 0 1px 1px rgb(255 255 255 / .9), 0 0 0 1px rgb(10 50 130 / .6), 0 3px 8px rgb(0 50 150 / .4);
 }
 .tbtn.big::before { content: ""; position: absolute; inset: 3px 10px 52%; border-radius: 50% 50% 40% 40%; background: linear-gradient(rgb(255 255 255 / .85), rgb(255 255 255 / .05)); }
 .tbtn.big .icon { position: relative; text-shadow: 0 1px 2px rgb(0 30 90 / .5); }
+.tbtn.big:hover { scale: 1.06; }
+.tbtn.big:active { scale: .94; }
+.tbtn.big:focus-visible { outline: 2px dotted #0a46b8; outline-offset: 3px; }
+/* the media player's pause button freezes the sea (script); every CSS animation holds still with it */
+html.sea-frozen *, html.sea-frozen *::before, html.sea-frozen *::after { animation-play-state: paused !important; }
 .lcd {
   position: relative; flex: 1; min-width: 0; display: flex; align-items: center; gap: 12px; padding: 8px 14px 8px 8px; border-radius: 10px; overflow: hidden;
   background: linear-gradient(180deg, #f6fcff, #dceefb 55%, #cae3f6);
@@ -409,10 +414,10 @@ html[data-activity="idle"] .lcd-link { display: none; }
     <article class="xp w-player reveal">
       <div class="xp-title"><span class="icon">play_circle</span><span class="t">Windows Media Player</span><button type="button" class="xp-close" aria-label="Close"></button></div>
       <div class="wmp">
-        <div class="transport" aria-hidden="true">
-          <span class="tbtn icon">skip_previous</span>
-          <span class="tbtn big"><span class="icon" data-play>pause</span></span>
-          <span class="tbtn icon">skip_next</span>
+        <div class="transport">
+          <span class="tbtn icon" aria-hidden="true">skip_previous</span>
+          <button type="button" class="tbtn big" data-pause aria-label="Pause the sea" aria-pressed="false"><span class="icon" aria-hidden="true">pause</span></button>
+          <span class="tbtn icon" aria-hidden="true">skip_next</span>
         </div>
         <div class="lcd">
           <img class="lcd-art" data-act-art alt="" />
@@ -510,13 +515,6 @@ const reduced = matchMedia("(prefers-reduced-motion: reduce)").matches;
     word.animate([{ opacity: 0, transform: "translateY(.35em) scale(.92)", filter: "blur(6px)" }, { opacity: 1, transform: "none", filter: "blur(0)" }], { duration: 480, easing: "cubic-bezier(.16,1,.3,1)" });
   }, 2800);
 }
-
-// play/pause glyph follows the activity state content.js writes on <html>
-const syncPlay = () => {
-  document.querySelector("[data-play]").textContent = document.documentElement.dataset.activity === "active" ? "pause" : "play_arrow";
-};
-syncPlay();
-new MutationObserver(syncPlay).observe(document.documentElement, { attributes: true, attributeFilter: ["data-activity"] });
 
 // odometer: one drum per digit. Each strip is 0-9 plus a trailing 0, so 9 -> 0 keeps rolling
 // forward onto the extra 0 and then snaps back to the first one.
@@ -753,12 +751,18 @@ const floorAt = (x) => innerHeight * 1.84 + Math.sin(x * 0.008) * 14 + Math.sin(
 const rand = (a, b) => a + Math.random() * (b - a);
 const smooth = (a, b, x) => { const k = Math.min(1, Math.max(0, (x - a) / (b - a))); return k * k * (3 - 2 * k); };
 
+// ---------- sea clock ----------
+// Everything in the sea (fish, food, plants, splashes, day and night, sinking window bubbles) runs on this
+// clock, which skips the time the sea spent frozen by the media player's pause button.
+let seaFrozenAt = null, seaLost = 0;
+const seaNow = () => (seaFrozenAt ?? performance.now()) - seaLost;
+
 // ---------- day and night ----------
 // Clicking the sun sets it and brings the night (moon, stars, aurora, glowing plankton); clicking the moon
 // brings the day back. `night` eases toward its target and drives the shader's u_night.
-let night = 0, nightTarget = 0, nightClock = performance.now();
+let night = 0, nightTarget = 0, nightClock = seaNow();
 const nightLevel = () => {
-  const now = performance.now(), step = (now - nightClock) / 3500;
+  const now = seaNow(), step = (now - nightClock) / 3500;
   nightClock = now;
   night = nightTarget > night ? Math.min(nightTarget, night + step) : Math.max(nightTarget, night - step);
   return night;
@@ -831,7 +835,7 @@ document.documentElement.addEventListener("pointerleave", () => { pointer = null
 addEventListener("pointerup", (e) => { if (e.pointerType !== "mouse") pointer = null; });
 const dropFood = (x, y, air, vx = 0, vy = 0) => {
   if (pellets.length >= MAX_PELLETS) pellets.shift();
-  pellets.push({ x, y: y + camera(), air, vx, vy, ph: rand(0, 6.3), born: performance.now(), color: foodColor() });
+  pellets.push({ x, y: y + camera(), air, vx, vy, ph: rand(0, 6.3), born: seaNow(), color: foodColor() });
 };
 // ---------- plants ----------
 // Clicking the sand plants something colourful that grows in and sways. The sea floor comfortably holds
@@ -858,7 +862,7 @@ const plantAt = (x) => {
   if (plants.length >= MAX_PLANTS) return;
   const kind = pick(["kelp", "kelp", "coral", "coral", "anemone", "grass"]);
   const [main, light] = pick(PLANT_COLORS[kind]);
-  const p = { kind, main, light, x, born: performance.now(), size: 1, h: 0, parts: [] };
+  const p = { kind, main, light, x, born: seaNow(), size: 1, h: 0, parts: [] };
   if (kind === "kelp") {
     p.h = rand(90, 170);
     for (let i = 1 + ((Math.random() * 3) | 0); i > 0; i--) p.parts.push({ dx: rand(-10, 10), h: p.h * rand(0.7, 1), w: rand(10, 16), ph: rand(0, 6.3) });
@@ -883,7 +887,7 @@ const plantScale = (p, now) => {
 // where a fish bites (world px): a bit over halfway up
 const biteSpot = (p, now) => [p.x, floorAt(p.x) + 3 - p.h * plantScale(p, now) * 0.6];
 const crumbs = (x, y, color, n) => {
-  for (let i = 0; i < n; i++) bits.push({ x, y, color, vx: rand(-30, 30), vy: rand(-30, 10), t0: performance.now(), life: rand(0.6, 1.2) });
+  for (let i = 0; i < n; i++) bits.push({ x, y, color, vx: rand(-30, 30), vy: rand(-30, 10), t0: seaNow(), life: rand(0.6, 1.2) });
 };
 
 const drawPlant = (ctx, p, t, now, cam) => {
@@ -984,7 +988,7 @@ addEventListener("pointerdown", (e) => {
   if (e.clientY > waterline()) dropFood(e.clientX, e.clientY, false);
   else for (let i = 0; i < 3; i++) dropFood(e.clientX + rand(-6, 6), e.clientY, true, rand(-50, 50), rand(-160, -40));
 });
-let lastFishFrame = performance.now();
+let lastFishFrame = seaNow();
 
 // (x, y) is the sprite centre; the wiggle pivots a little ahead of it, like a tail beat.
 const drawSprite = (ctx, img, x, y, w, flip, pitch, wiggle, alpha) => {
@@ -1003,7 +1007,7 @@ const drawSprite = (ctx, img, x, y, w, flip, pitch, wiggle, alpha) => {
 
 const splash = (x, y, size) => {
   glass.ripple(x, y + 6, 0.6 + size * 0.9);
-  const t0 = performance.now();
+  const t0 = seaNow();
   for (let i = Math.round(5 + size * 9); i > 0; i--) {
     const vy = -rand(70, 110 + size * 150);
     drops.push({ x, y, t0, vx: rand(-1, 1) * (50 + size * 90), vy, r: rand(1.5, 3.5), T: (2 * -vy) / GRAVITY + 0.08 });
@@ -1011,7 +1015,7 @@ const splash = (x, y, size) => {
 };
 
 const drawFish = (ctx) => {
-  const now = performance.now(), t = now / 1000, dt = Math.min(0.05, (now - lastFishFrame) / 1000);
+  const now = seaNow(), t = now / 1000, dt = Math.min(0.05, (now - lastFishFrame) / 1000);
   lastFishFrame = now;
   const V = innerHeight, W = innerWidth, wl = waterline(), cam = camera();
   const top = V * 0.86 + 70, bottom = V * 1.78, floor = V * 1.84;
@@ -1230,7 +1234,7 @@ if (glass && !reduced) {
   const LEAPERS = ["orange", "yellow", "red", "pink"];
   const leap = () => {
     const W = innerWidth, wl = waterline();
-    if (!document.hidden && wl > 80 && wl < innerHeight - 40) {
+    if (!document.hidden && seaFrozenAt === null && wl > 80 && wl < innerHeight - 40) {
       const dir = Math.random() < 0.5 ? 1 : -1;
       const D = Math.min(rand(160, 300), W * 0.5), H = rand(90, 170), d0 = 55, T = rand(1300, 1600);
       const x0 = dir > 0 ? rand(W * 0.05, W * 0.95 - D) : rand(W * 0.05 + D, W * 0.95);
@@ -1238,7 +1242,7 @@ if (glass && !reduced) {
       const img = FISH[LEAPERS[(Math.random() * LEAPERS.length) | 0]];
       const w = rand(50, 64);
       for (let i = 0; i < school; i++) {
-        jumps.push({ img, w: w - i * 5, x0: x0 - dir * i * 34, dir, D, H: H - i * 14, d0, T, start: performance.now() + i * 180, above: false });
+        jumps.push({ img, w: w - i * 5, x0: x0 - dir * i * 34, dir, D, H: H - i * 14, d0, T, start: seaNow() + i * 180, above: false });
       }
     }
     setTimeout(leap, rand(2500, 6500));
@@ -1277,13 +1281,13 @@ if (glass && !reduced) {
     el.animate([{ scale: 0 }, { scale: 1 }], { duration: 300, easing: SPRING });
     const sink = rand(120, 170); // terminal sinking speed, px/s
     const sways = Array.from({ length: 3 }, () => ({ a: rand(25, 60), f: rand(0.7, 2.4), p: rand(0, 6.3) }));
-    const t0 = performance.now();
+    const t0 = seaNow();
     let wy = y + camera(), vx = rand(-20, 20), vy = -30, last = t0, wasAir = y < waterline();
     // once within reach the bubble rides with the slot on screen: a spring pulls its offset to 0, so
     // scrolling can't knock it off the landing
     let near = null;
-    const step = (now) => {
-      const dt = Math.min(0.05, (now - last) / 1000), t = (now - t0) / 1000, cam = camera();
+    const step = () => {
+      const now = seaNow(), dt = Math.min(0.05, (now - last) / 1000), t = (now - t0) / 1000, cam = camera();
       last = now;
       // the slot is on screen; in world coordinates it moves with the scroll
       const r = slot.getBoundingClientRect(), tx = r.left + r.width / 2, sty = r.top + r.height / 2, ty = sty + cam;
@@ -1373,6 +1377,25 @@ if (glass && !reduced) {
     });
   };
   for (const x of document.querySelectorAll(".xp-close")) x.addEventListener("click", (e) => close(x.closest(".xp"), e.detail === 0));
+}
+
+// The media player's pause button freezes the whole sea: the shader clock and ripples (glass), everything on
+// the sea clock, and all CSS animations; play picks up exactly where it stopped.
+{
+  const btn = document.querySelector("[data-pause]"), glyph = btn.querySelector(".icon");
+  btn.addEventListener("click", () => {
+    const freeze = seaFrozenAt === null;
+    if (freeze) seaFrozenAt = performance.now();
+    else {
+      seaLost += performance.now() - seaFrozenAt;
+      seaFrozenAt = null;
+    }
+    glass?.freeze(freeze);
+    document.documentElement.classList.toggle("sea-frozen", freeze);
+    glyph.textContent = freeze ? "play_arrow" : "pause";
+    btn.setAttribute("aria-pressed", freeze);
+    btn.setAttribute("aria-label", freeze ? "Play the sea" : "Pause the sea");
+  });
 }
 </script>
 </body>
