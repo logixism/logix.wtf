@@ -1330,11 +1330,13 @@ const sandAt = (x: number) => {
   const b = isleBox(), fx = (x - b.x0) / b.w;
   return fx < 0.05 || fx > 0.95 ? null : b.top + sandFrac(fx) * b.h;
 };
-// a sprite as moonlight shows it, darkened and blued (made once per image: canvas filters aren't in Safari)
+// a sprite as moonlight shows it, darkened and blued (made once per image: canvas filters aren't in Safari;
+// only once it has finished loading, since its size is known while it's still coming in, and a copy made then
+// would be the tint with no sprite to cut it to, kept for good)
 const MOONLIT = new Map<HTMLImageElement, HTMLCanvasElement>();
 const moonlit = (img: HTMLImageElement) => {
   let c = MOONLIT.get(img);
-  if (!c && img.naturalWidth) {
+  if (!c && img.complete && img.naturalWidth) {
     c = document.createElement("canvas");
     c.width = img.naturalWidth;
     c.height = img.naturalHeight;
