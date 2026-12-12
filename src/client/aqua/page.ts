@@ -1000,9 +1000,10 @@ const drawFireflies = (ctx: CanvasRenderingContext2D, now: number, dt: number, c
 };
 // ---------- plane ----------
 // Now and then on a fair day a little propeller plane crosses the sky high above the hills, its propeller
-// spinning and small clouds puffing out behind it, with a distant drone panned along its way. Not at night
-// or in a storm; none with reduced motion. ?plane sends one every few seconds. Kenney's Tappy Plane (CC0, see
-// /assets/visitors/CREDITS.md); the sprites face right, three frames of the propeller each.
+// spinning and small clouds puffing out behind it, with a distant drone panned along its way, towing a banner
+// with the Konami code (the way into the settings window). Not at night or in a storm; none with reduced
+// motion. ?plane sends one every few seconds. Kenney's Tappy Plane (CC0, see /assets/visitors/CREDITS.md); the
+// sprites face right, three frames of the propeller each.
 const PLANE_COLORS = ["red", "green", "yellow"];
 const visitorImg = (name: string) => {
   const img = new Image();
@@ -1029,7 +1030,81 @@ const planeAt = (p: Plane, now: number) => {
   const s = (now - p.t0) / 1000;
   return { x: p.x0 + p.dir * p.speed * s, y: p.y + Math.sin(s * 1.4 + p.ph) * 7, pitch: Math.atan2(Math.cos(s * 1.4 + p.ph) * 7 * 1.4, p.speed) };
 };
-const drawPlane = (ctx: CanvasRenderingContext2D, now: number, cam: number, V: number, W: number) => {
+// The banner is built once at the scene's pixel size (atStart.pixel css px a pixel), one glyph pixel to a
+// scene pixel so it stays crisp: cream cloth with red hems and the code in red, as pixel glyphs (a font's
+// arrows are a smudge at this size). It's drawn a pixel-wide slice at a time, each slice where the plane was
+// when it passed that spot, so the banner follows its climbs and dips, rippling more toward the loose end; it
+// goes on the matte, so the bloom leaves its letters readable. BANNER_ROPE: css px of tow line.
+// The glyphs ('#' ink): block arrows 7 across, letters 5; down, left and right are up flipped and turned.
+const ARROW_UP = ["...#...", "..###..", ".#####.", "#######", "..###..", "..###..", "..###.."];
+const ARROW_DOWN = [...ARROW_UP].reverse();
+const ARROW_LEFT = ARROW_UP.map((_, c) => ARROW_UP.map((row) => row[c]).join(""));
+const ARROW_RIGHT = ARROW_LEFT.map((row) => [...row].reverse().join(""));
+const LETTER_B = ["####.", "#...#", "#...#", "####.", "#...#", "#...#", "####."];
+const LETTER_A = [".###.", "#...#", "#...#", "#####", "#...#", "#...#", "#...#"];
+// (null: a wider gap)
+const BANNER_GLYPHS = [ARROW_UP, ARROW_UP, ARROW_DOWN, ARROW_DOWN, ARROW_LEFT, ARROW_RIGHT, ARROW_LEFT, ARROW_RIGHT, null, LETTER_B, LETTER_A];
+const BANNER_ROPE = 28;
+let bannerArt: HTMLCanvasElement | null = null;
+const bannerCanvas = () => {
+  if (bannerArt) return bannerArt;
+  // in scene pixels: between glyphs, the wider gap, the padding at each end, the cloth's height
+  const SPACE = 2, GAP = 4, PAD = 5, H = 13;
+  const w = PAD * 2 - SPACE + BANNER_GLYPHS.reduce((s, g) => s + (g ? g[0].length + SPACE : GAP), 0);
+  const c = document.createElement("canvas");
+  c.width = w;
+  c.height = H;
+  const g = c.getContext("2d")!;
+  g.fillStyle = "#fbf4e2";
+  g.fillRect(0, 0, w, H);
+  g.fillStyle = "#dcd2b8";
+  g.fillRect(0, 0, 1, H);
+  g.fillRect(w - 1, 0, 1, H);
+  g.fillStyle = "#d8322c";
+  g.fillRect(0, 0, w, 1);
+  g.fillRect(0, H - 1, w, 1);
+  g.fillStyle = "#c41e2a";
+  const top = (H - 7) >> 1;
+  let x = PAD;
+  for (const glyph of BANNER_GLYPHS) {
+    if (!glyph) { x += GAP; continue; }
+    glyph.forEach((row, y) => { for (let i = 0; i < row.length; i++) if (row[i] === "#") g.fillRect(x + i, top + y, 1, 1); });
+    x += glyph[0].length + SPACE;
+  }
+  return (bannerArt = c);
+};
+// the banner's length behind the plane's centre (css px): tail, tow line and cloth
+const bannerReach = (p: Plane) => p.w * 0.45 + BANNER_ROPE + bannerCanvas().width * atStart.pixel;
+const drawBanner = (ctx: CanvasRenderingContext2D, m: CanvasRenderingContext2D, p: Plane, now: number, cam: number, x: number, y: number, pitch: number) => {
+  const art = bannerCanvas(), px = atStart.pixel, n = art.width, bh = art.height * px, lead = p.w * 0.45 + BANNER_ROPE, t = now / 1000;
+  // where the plane was `back` css px ago along its way
+  const at = (back: number) => planeAt(p, now - (back / p.speed) * 1000);
+  ctx.save();
+  ctx.imageSmoothingEnabled = false;
+  m.fillStyle = "#000";
+  let top0 = 0;
+  for (let i = 0; i < n; i++) {
+    // d: slices from the leading edge, which is the end nearest the plane
+    const d = p.dir > 0 ? n - 1 - i : i, pos = at(lead + d * px);
+    const wave = Math.round(Math.sin(t * 9 - d * 0.35) * (d / n) * 2.2) * px;
+    const dx = p.dir > 0 ? pos.x - px : pos.x, dy = Math.round((pos.y - cam - bh / 2) / px) * px + wave;
+    if (d === 0) top0 = dy;
+    ctx.drawImage(art, i, 0, 1, art.height, dx, dy, px, bh);
+    m.fillRect(dx, dy, px, bh);
+  }
+  // the tow lines, from the tail to the banner's leading corners
+  const tx = x - p.dir * p.w * 0.42 * Math.cos(pitch), ty = y - cam - p.w * 0.42 * Math.sin(pitch), lx = x - p.dir * lead;
+  ctx.strokeStyle = "rgb(70 60 55 / .85)";
+  ctx.lineWidth = px * 0.8;
+  ctx.beginPath();
+  ctx.moveTo(tx, ty);
+  ctx.lineTo(lx, top0 + px);
+  ctx.moveTo(tx, ty);
+  ctx.lineTo(lx, top0 + bh - px);
+  ctx.stroke();
+  ctx.restore();
+};
+const drawPlane = (ctx: CanvasRenderingContext2D, matte: () => CanvasRenderingContext2D, now: number, cam: number, V: number, W: number) => {
   if (!plane && now > nextPlane) {
     nextPlane = now + (manyPlanes ? rand(4000, 8000) : often(rand(60000, 150000), cfg.planes));
     // only while the day sky is fair and in view (and the settings haven't turned them off)
@@ -1052,7 +1127,8 @@ const drawPlane = (ctx: CanvasRenderingContext2D, now: number, cam: number, V: n
   const p = plane;
   if (!p) return;
   const { x, y, pitch } = planeAt(p, now);
-  if (p.dir > 0 ? x - p.w > W : x + p.w < 0) {
+  // (gone once its banner has cleared the screen too)
+  if (p.dir > 0 ? x - bannerReach(p) > W : x + bannerReach(p) < 0) {
     p.hum?.stop();
     plane = null;
     return;
@@ -1069,6 +1145,7 @@ const drawPlane = (ctx: CanvasRenderingContext2D, now: number, cam: number, V: n
     p.puffAt = now + rand(180, 320);
     puffs.push({ x: x - p.dir * p.w * 0.55, y: y + p.w * 0.05, t0: now, big: Math.random() < 0.35, vx: -p.dir * rand(4, 12), rise: 6 });
   }
+  drawBanner(ctx, matte(), p, now, cam, x, y, pitch);
   const img = PLANES[p.color][((now / 50) | 0) % 3];
   if (!img.naturalWidth) return;
   const h = p.w * PLANE_ASPECT;
@@ -2159,7 +2236,7 @@ const drawFish = (ctx: CanvasRenderingContext2D, matte: () => CanvasRenderingCon
   drawWeather(ctx, now, dt, cam, V, W);
   drawMeteors(ctx, now, cam, V, W);
   drawFireflies(ctx, now, dt, cam, V, W);
-  drawPlane(ctx, now, cam, V, W);
+  drawPlane(ctx, matte, now, cam, V, W);
   drawIsland(ctx, matte, now, dt, cam, V);
   drawBoat(ctx, now, dt, cam, V, W);
 
