@@ -98,6 +98,11 @@ vec2 rippleGrad(vec2 p){
   return vec2(texture(u_ripple, uv+vec2(e.x,0.)).r - texture(u_ripple, uv-vec2(e.x,0.)).r,
               texture(u_ripple, uv-vec2(0.,e.y)).r - texture(u_ripple, uv+vec2(0.,e.y)).r);
 }
+// The field's height at p (screen px): negative where a drop has pushed the water down; zero when off.
+float rippleHeight(vec2 p){
+  if(u_rippleOn < .5) return 0.;
+  return texture(u_ripple, vec2(p.x/u_res.x, 1.-p.y/u_res.y)).r;
+}
 `;
 
 const SCENE_FS = (scene: string) => /* glsl */ `#version 300 es

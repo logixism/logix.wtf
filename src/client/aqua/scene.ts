@@ -15,12 +15,21 @@ vec3 scene(vec2 p){
   float t = u_time, V = u_res.y;
   float cam = u_progress * V * .95;
   vec2 w = vec2(p.x, p.y + cam);
-  float WL = V*.86 + sin(w.x*.006 + t*.7)*5. + sin(w.x*.017 - t*1.1)*2.5;
+  float N = u_night, R = u_rain, F = u_flash;
+  // The water surface (world y): a slow swell of travelling waves with a finer chop on it, rougher in the
+  // rain, and riding on the ripple field, so a splash, a landing flake or the pointer dips the surface and
+  // sends little waves along it. (The script's waterline() keeps to the flat level, V*.86.)
+  float swell = sin(w.x*.006 + t*.7)*6. + sin(w.x*.017 - t*1.1)*3. + sin(w.x*.041 + t*2.3)*1.2;
+  float chop = (sin(w.x*.023 - t*1.7) + .6*sin(w.x*.053 + t*2.9)) * (1.5 + 3.5*R);
+  float WL0 = V*.86 + swell*(1. + .5*R) + chop;
+  // (the field's height averaged across a few px, so a splash makes a soft hollow, not a notch, and capped)
+  float sy0 = WL0 - cam + 6., rh = 0.;
+  for (int i = -2; i <= 2; i++) rh += rippleHeight(vec2(p.x + float(i)*6., sy0));
+  float WL = WL0 + clamp(-rh*.2*9., -8., 12.);
   vec3 col;
   float md = length(p - u_mouse);
   // day -> night: the sun sets behind the hills through a dusk glow, then the moon rises in its place
   // (positions mirrored by skyBody() in the script, which makes them clickable)
-  float N = u_night, R = u_rain, F = u_flash;
   float dusk = exp(-pow((N - .5) / .2, 2.));
   float dark = smoothstep(.3, .85, N);
   if (w.y < WL) {
