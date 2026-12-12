@@ -996,7 +996,9 @@ interface Plane { color: string; x0: number; t0: number; dir: number; speed: num
 interface Puff { x: number; y: number; t0: number; big: boolean; vx: number }
 let plane: Plane | null = null;
 const puffs: Puff[] = [];
-const PLANE_W = 58, PUFF_MS = 1800;
+// the plane is drawn PLANE_W wide and stretched out from the chunky sprite to PLANE_ASPECT (height / width),
+// so it reads long and sleek
+const PLANE_W = 78, PLANE_ASPECT = 0.55, PUFF_MS = 1800;
 const manyPlanes = new URLSearchParams(location.search).has("plane");
 let nextPlane = seaNow() + (manyPlanes ? 1500 : rand(20000, 60000));
 // where a plane is at `now` (screen x, world y) and how steeply it's climbing or diving (rad)
@@ -1046,7 +1048,7 @@ const drawPlane = (ctx: CanvasRenderingContext2D, now: number, cam: number, V: n
   }
   const img = PLANES[p.color][((now / 50) | 0) % 3];
   if (!img.naturalWidth) return;
-  const h = (p.w * img.naturalHeight) / img.naturalWidth;
+  const h = p.w * PLANE_ASPECT;
   ctx.save();
   ctx.translate(x, y - cam);
   ctx.scale(p.dir, 1);
