@@ -10,8 +10,11 @@ export type Activity = {
   endsAt?: number;
 };
 
+export type DiscordStatus = "online" | "idle" | "dnd" | "offline";
+
 export type PresenceView = {
   avatarUrl: string;
+  status?: DiscordStatus;
   activity?: Activity;
   lastActivity?: Activity;
   activityGoneAt?: number;

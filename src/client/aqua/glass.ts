@@ -100,7 +100,7 @@ vec2 rippleGrad(vec2 p){
 }
 `;
 
-const SCENE_FS = (scene) => /* glsl */ `#version 300 es
+const SCENE_FS = (scene: string) => /* glsl */ `#version 300 es
 precision highp float;
 uniform vec2 u_sceneRes;
 uniform vec2 u_cell;    // css px covered by one scene pixel
@@ -182,8 +182,10 @@ void main(){
 const VS = `#version 300 es
 in vec2 a; void main(){ gl_Position = vec4(a,0.,1.); }`;
 
-function compile(gl, type, src) {
-  const s = gl.createShader(type);
+type Program = { p: WebGLProgram; loc: Record<string, WebGLUniformLocation | null> };
+
+function compile(gl: WebGL2RenderingContext, type: GLenum, src: string): WebGLShader {
+  const s = gl.createShader(type)!;
   gl.shaderSource(s, src);
   gl.compileShader(s);
   if (!gl.getShaderParameter(s, gl.COMPILE_STATUS)) {
@@ -194,7 +196,7 @@ function compile(gl, type, src) {
   return s;
 }
 
-function program(gl, fs) {
+function program(gl: WebGL2RenderingContext, fs: string): Program {
   const p = gl.createProgram();
   gl.attachShader(p, compile(gl, gl.VERTEX_SHADER, VS));
   gl.attachShader(p, compile(gl, gl.FRAGMENT_SHADER, fs));
@@ -203,17 +205,35 @@ function program(gl, fs) {
   if (!gl.getProgramParameter(p, gl.LINK_STATUS)) {
     throw new Error(gl.getProgramInfoLog(p) ?? "link failed");
   }
-  const loc = new Proxy({}, {
-    get: (cache, name) => (cache[name] ??= gl.getUniformLocation(p, name)),
+  // uniform locations, looked up on first use
+  const loc = new Proxy<Record<string, WebGLUniformLocation | null>>({}, {
+    get: (cache, name: string) => (cache[name] ??= gl.getUniformLocation(p, name)),
   });
   return { p, loc };
 }
+
+export type AquaGlass = {
+  ripple(x: number, y: number, strength?: number): void;
+  burst(x: number, y: number): void;
+  freeze(on: boolean): void;
+};
+
+export type AquaGlassOptions = {
+  canvas: HTMLCanvasElement;
+  scene: string;
+  dither: { size: number; levels: number };
+  uniforms?: Record<string, () => number>;
+  camera?: () => number;
+  ripples?: { active?: (x: number, y: number) => boolean } | null;
+  sprites?: ((ctx: CanvasRenderingContext2D) => void) | null;
+  clickBubbles?: ((x: number, y: number) => boolean) | null;
+};
 
 // `uniforms` maps extra float uniform names (declared by `scene`) to per-frame getters.
 // `camera()` returns the px the scene has scrolled; ripples and bubble clouds follow it (default: they stay put
 // on screen).
 // `ripples` enables a pointer-driven wave simulation the scene reads via rippleGrad(p):
-// { active?: (x, y) => bool }.
+// { active?: (x, y) => boolean }.
 // `dither` makes the scene pixel art: { size: css px per scene pixel (snapped to whole device px), levels:
 // colours per channel }. Scene pixels are drawn crisp and ordered-dithered.
 // `sprites(ctx)` draws over the scene every frame, before dithering, into a 2D canvas at scene resolution
@@ -222,7 +242,7 @@ function program(gl, fs) {
 // Returns { ripple(x, y, strength?), burst(x, y), freeze(on) }: kick the ripple field (a no-op without
 // ripples), release a cloud of rising bubbles as a click does, or stop / restart the scene's clock and ripples
 // (a frozen scene still scrolls); returns undefined without WebGL2.
-export function createAquaGlass({ canvas, scene, dither, uniforms = {}, camera = () => 0, ripples = null, sprites = null, clickBubbles = null }) {
+export function createAquaGlass({ canvas, scene, dither, uniforms = {}, camera = () => 0, ripples = null, sprites = null, clickBubbles = null }: AquaGlassOptions): AquaGlass | undefined {
   const gl = canvas.getContext("webgl2", { antialias: false, alpha: false, powerPreference: "high-performance" });
   if (!gl) return;
 
@@ -233,7 +253,8 @@ export function createAquaGlass({ canvas, scene, dither, uniforms = {}, camera =
   const simProg = rip && program(gl, RIPPLE_FS);
   const simTex = rip ? [gl.createTexture(), gl.createTexture()] : [];
   const simFbo = rip ? [gl.createFramebuffer(), gl.createFramebuffer()] : [];
-  let simW = 0, simH = 0, simIdx = 0, lastCam = 0, dropFrom = null, kick = null;
+  let simW = 0, simH = 0, simIdx = 0, lastCam = 0;
+  let dropFrom: [number, number] | null = null, kick: [number, number, number] | null = null;
 
   const vbo = gl.createBuffer();
   gl.bindBuffer(gl.ARRAY_BUFFER, vbo);
@@ -257,7 +278,7 @@ export function createAquaGlass({ canvas, scene, dither, uniforms = {}, camera =
   }
   let sw = 0, sh = 0, W = 0, H = 0, cssW = 0, cssH = 0, dpr = 1, cellX = 1, cellY = 1;
 
-  function resize() {
+  const resize = () => {
     dpr = Math.min(window.devicePixelRatio || 1, 2);
     cssW = canvas.clientWidth;
     cssH = canvas.clientHeight;
@@ -269,9 +290,9 @@ export function createAquaGlass({ canvas, scene, dither, uniforms = {}, camera =
     sw = Math.max(2, Math.ceil(cssW / cellX));
     sh = Math.max(2, Math.ceil(cssH / cellY));
     if (sprites) {
-      spriteCanvas.width = sw;
-      spriteCanvas.height = sh;
-      spriteCtx.imageSmoothingQuality = "high";
+      spriteCanvas!.width = sw;
+      spriteCanvas!.height = sh;
+      spriteCtx!.imageSmoothingQuality = "high";
     }
     gl.bindTexture(gl.TEXTURE_2D, tex);
     gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, sw, sh, 0, gl.RGBA, gl.UNSIGNED_BYTE, null);
@@ -295,7 +316,7 @@ export function createAquaGlass({ canvas, scene, dither, uniforms = {}, camera =
         gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, simTex[i], 0);
       }
     }
-  }
+  };
 
   // Pointer + bursts
   let mx = -9999, my = -9999, tmx = -9999, tmy = -9999;
@@ -305,7 +326,7 @@ export function createAquaGlass({ canvas, scene, dither, uniforms = {}, camera =
   let burstIdx = 0;
   let time = 0;
   // bursts are stored in scene coordinates (screen y + camera) so they scroll with the scene
-  const addBurst = (x, y) => burstData.set([x, y + camera(), time, 1], (burstIdx++ % 8) * 4);
+  const addBurst = (x: number, y: number) => burstData.set([x, y + camera(), time, 1], (burstIdx++ % 8) * 4);
   window.addEventListener("pointerdown", (e) => {
     if (!clickBubbles || clickBubbles(e.clientX, e.clientY)) addBurst(e.clientX, e.clientY);
     // a click stirs the water gently (script ripples, e.g. splashes, pass their own strength)
@@ -315,7 +336,7 @@ export function createAquaGlass({ canvas, scene, dither, uniforms = {}, camera =
   const reduced = matchMedia("(prefers-reduced-motion: reduce)");
   let last = performance.now(), frozen = false;
 
-  function frame(now) {
+  const frame = (now: number) => {
     const dt = Math.min(0.05, (now - last) / 1000);
     last = now;
     if (!frozen) time += dt * (reduced.matches ? 0.25 : 1);
@@ -326,7 +347,7 @@ export function createAquaGlass({ canvas, scene, dither, uniforms = {}, camera =
 
     // Ripple pass: drops follow the raw pointer; the field shifts with the scene camera.
     const cam = camera();
-    if (rip) {
+    if (rip && simProg) {
       const shift = -(cam - lastCam) / cssH;
       lastCam = cam;
       let seg = [-1e4, -1e4, -1e4, -1e4], strength = 0, radius = 10;
@@ -368,13 +389,13 @@ export function createAquaGlass({ canvas, scene, dither, uniforms = {}, camera =
     }
 
     if (sprites) {
-      spriteCtx.setTransform(1, 0, 0, 1, 0, 0);
-      spriteCtx.clearRect(0, 0, sw, sh);
-      spriteCtx.setTransform(1 / cellX, 0, 0, 1 / cellY, 0, 0);
-      sprites(spriteCtx);
+      spriteCtx!.setTransform(1, 0, 0, 1, 0, 0);
+      spriteCtx!.clearRect(0, 0, sw, sh);
+      spriteCtx!.setTransform(1 / cellX, 0, 0, 1 / cellY, 0, 0);
+      sprites(spriteCtx!);
       gl.activeTexture(gl.TEXTURE2);
       gl.bindTexture(gl.TEXTURE_2D, spriteTex);
-      gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, spriteCanvas);
+      gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, spriteCanvas!);
       gl.activeTexture(gl.TEXTURE0);
     }
 
@@ -411,7 +432,7 @@ export function createAquaGlass({ canvas, scene, dither, uniforms = {}, camera =
     gl.uniform1f(cl.u_time, time);
     gl.drawArrays(gl.TRIANGLES, 0, 3);
     requestAnimationFrame(frame);
-  }
+  };
   requestAnimationFrame(frame);
 
   return {

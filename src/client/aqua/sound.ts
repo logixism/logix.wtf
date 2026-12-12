@@ -1,4 +1,4 @@
-// Web Audio sound for the prototypes: sampled one-shots and looping ambience beds (mp3s under `base`) plus a
+// Web Audio sound for the aquarium: sampled one-shots and looping ambience beds (mp3s under `base`) plus a
 // few synthesized voices (bubbles, a flake sprinkle, a water swish, glass chimes, a soft pad).
 //
 // Everything plays through one of three buses, each a low-pass filter and a send to a shared reverb:
@@ -20,13 +20,58 @@
 // `volume` scales everything, and the listener's own level (setLevel, 0..1; `level` until they pick one)
 // scales that again. Returns null without Web Audio. The mute choice and level persist in localStorage under
 // `storeKey`.
-export function createSound({ base, shots, later = {}, beds, volume = 1, level: startLevel = 1, storeKey = "sound" }) {
-  const AC = window.AudioContext || window.webkitAudioContext;
+
+export type Bus = "ui" | "air" | "water";
+export type PlayOptions = { x?: number | null; gain?: number; rate?: number; bus?: Bus; delay?: number; gap?: number; wet?: number };
+export type BubbleOptions = { x?: number | null; f?: number; gain?: number; bus?: Bus; delay?: number; wet?: number };
+export type GrainOptions = { x?: number | null; n?: number; spread?: number; lo?: number; hi?: number; gain?: number; len?: [number, number]; bus?: Bus; delay?: number };
+export type SwishOptions = { x?: number | null; gain?: number; bus?: Bus; from?: number; to?: number; dur?: number };
+export type ChimeOptions = { x?: number | null; gain?: number; gap?: number; bus?: Bus; wet?: number; decay?: number; delay?: number };
+export type PadOptions = { gain?: number; attack?: number; hold?: number; release?: number; bus?: Bus; wet?: number; cutoff?: number };
+export type Sound = {
+  play(name: string, options?: PlayOptions): void;
+  bubble(options?: BubbleOptions): void;
+  grains(options?: GrainOptions): void;
+  swish(options?: SwishOptions): void;
+  chime(notes: number[], options?: ChimeOptions): void;
+  pad(notes: number[], options?: PadOptions): void;
+  bed(name: string, level: number): void;
+  filter(bus: Bus, hz: number): void;
+  send(bus: Bus, amount: number): void;
+  freeze(on: boolean): void;
+  readonly muted: boolean;
+  setMuted(muted: boolean): void;
+  readonly level: number;
+  setLevel(level: number): void;
+};
+export type SoundOptions = {
+  base: string;
+  shots: Record<string, number>;
+  later?: Record<string, number>;
+  beds: Record<string, Bus>;
+  volume?: number;
+  level?: number;
+  storeKey?: string;
+};
+
+type Sample = { buf: AudioBuffer; start: number };
+type BusNodes = { input: GainNode; filter: BiquadFilterNode; send: GainNode };
+interface BedState {
+  bus: Bus;
+  level: number;
+  buf: AudioBuffer | null;
+  gain: GainNode | null;
+  srcs: Set<AudioBufferSourceNode>;
+  timer: number;
+}
+
+export function createSound({ base, shots, later = {}, beds, volume = 1, level: startLevel = 1, storeKey = "sound" }: SoundOptions): Sound | null {
+  const AC = window.AudioContext || (window as Window & { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
   if (!AC || !window.OfflineAudioContext) return null;
 
-  const rand = (a, b) => a + Math.random() * (b - a);
+  const rand = (a: number, b: number) => a + Math.random() * (b - a);
   const decoder = new OfflineAudioContext(1, 1, 44100);
-  const load = async (file) => {
+  const load = async (file: string): Promise<Sample> => {
     const buf = await decoder.decodeAudioData(await (await fetch(base + file)).arrayBuffer());
     // skip the codec's leading silence (mp3 frames start padded), so a sound lands with its visual
     const d = buf.getChannelData(0);
@@ -34,8 +79,8 @@ export function createSound({ base, shots, later = {}, beds, volume = 1, level: 
     while (i < d.length && Math.abs(d[i]) < 0.002) i++;
     return { buf, start: Math.max(0, i - 32) / buf.sampleRate };
   };
-  const samples = new Map(); // name -> variants [{ buf, start }]
-  const loadShots = (set) => {
+  const samples = new Map<string, Sample[]>(); // name -> variants [{ buf, start }]
+  const loadShots = (set: Record<string, number>) => {
     for (const [name, n] of Object.entries(set)) {
       const files = n > 1 ? Array.from({ length: n }, (_, i) => `${name}-${i + 1}.mp3`) : [`${name}.mp3`];
       Promise.all(files.map(load)).then((v) => samples.set(name, v), () => {});
@@ -44,18 +89,19 @@ export function createSound({ base, shots, later = {}, beds, volume = 1, level: 
   if (document.readyState === "complete") setTimeout(() => loadShots(shots), 300);
   else addEventListener("load", () => setTimeout(() => loadShots(shots), 300), { once: true });
 
-  let ctx = null, master, verb, noise;
-  const buses = {};
-  const bedState = Object.fromEntries(Object.entries(beds).map(([name, bus]) => [name, { bus, level: 0, buf: null, gain: null, srcs: new Set(), timer: 0 }]));
+  let ctx: AudioContext | null = null, master: GainNode, verb: ConvolverNode, noise: AudioBuffer;
+  let buses: Record<Bus, BusNodes>;
+  const bedState = Object.fromEntries(Object.entries(beds).map(([name, bus]): [string, BedState] => [name, { bus, level: 0, buf: null, gain: null, srcs: new Set(), timer: 0 }]));
   let muted = localStorage.getItem(storeKey) === "off", frozen = false;
   let level = Math.min(1, Math.max(0, Number(localStorage.getItem(`${storeKey}-level`) ?? startLevel)));
   // the master gain for the current level: squared, so the slider feels even to the ear
   const gainFor = () => volume * level * level;
-  // a fresh context may still be starting; sounds scheduled meanwhile play as soon as it runs
-  const live = () => ctx && ctx.state !== "closed" && !muted && !document.hidden;
+  // the context, if sounds should play now (a fresh context may still be starting; sounds scheduled meanwhile
+  // play as soon as it runs)
+  const live = () => (ctx && ctx.state !== "closed" && !muted && !document.hidden ? ctx : null);
 
   // a synthetic room: decaying noise that darkens as it fades, 2.6s
-  const impulse = (secs) => {
+  const impulse = (ctx: AudioContext, secs: number) => {
     const n = Math.round(secs * ctx.sampleRate), pre = Math.round(0.012 * ctx.sampleRate), b = ctx.createBuffer(2, n, ctx.sampleRate);
     for (let c = 0; c < 2; c++) {
       const d = b.getChannelData(c);
@@ -67,6 +113,15 @@ export function createSound({ base, shots, later = {}, beds, volume = 1, level: 
       }
     }
     return b;
+  };
+  // a bus: its input runs through the low-pass to the master, and through the send to the reverb
+  const bus = (ctx: AudioContext): BusNodes => {
+    const input = ctx.createGain(), filter = ctx.createBiquadFilter(), send = ctx.createGain();
+    filter.type = "lowpass"; filter.frequency.value = 20000; filter.Q.value = 0.5;
+    send.gain.value = 0.08;
+    input.connect(filter).connect(master);
+    input.connect(send).connect(verb);
+    return { input, filter, send };
   };
 
   const start = () => {
@@ -82,16 +137,9 @@ export function createSound({ base, shots, later = {}, beds, volume = 1, level: 
     comp.threshold.value = -16; comp.knee.value = 12; comp.ratio.value = 4; comp.attack.value = 0.004; comp.release.value = 0.25;
     master.connect(comp).connect(ctx.destination);
     verb = ctx.createConvolver();
-    verb.buffer = impulse(2.6);
+    verb.buffer = impulse(ctx, 2.6);
     verb.connect(master);
-    for (const name of ["ui", "air", "water"]) {
-      const input = ctx.createGain(), filter = ctx.createBiquadFilter(), send = ctx.createGain();
-      filter.type = "lowpass"; filter.frequency.value = 20000; filter.Q.value = 0.5;
-      send.gain.value = 0.08;
-      input.connect(filter).connect(master);
-      input.connect(send).connect(verb);
-      buses[name] = { input, filter, send };
-    }
+    buses = { ui: bus(ctx), air: bus(ctx), water: bus(ctx) };
     noise = ctx.createBuffer(1, ctx.sampleRate, ctx.sampleRate);
     const nd = noise.getChannelData(0);
     for (let i = 0; i < nd.length; i++) nd[i] = Math.random() * 2 - 1;
@@ -110,11 +158,13 @@ export function createSound({ base, shots, later = {}, beds, volume = 1, level: 
   for (const type of ["pointerdown", "touchend", "keydown"]) addEventListener(type, start, { capture: true, passive: true });
   document.addEventListener("visibilitychange", () => {
     if (!ctx || muted) return;
-    document.hidden ? ctx.suspend() : ctx.resume();
+    if (document.hidden) ctx.suspend();
+    else ctx.resume();
   });
 
   // (x in screen px) pans across the stereo field; `wet` adds extra reverb on top of the bus's send
-  const route = (node, x, bus, wet) => {
+  const route = (node: AudioNode, x: number | null, bus: Bus, wet?: number) => {
+    const ctx = node.context;
     let out = node;
     if (x != null) {
       const p = ctx.createStereoPanner();
@@ -129,14 +179,14 @@ export function createSound({ base, shots, later = {}, beds, volume = 1, level: 
     }
   };
   let voices = 0;
-  const lastPlayed = new Map();
+  const lastPlayed = new Map<string, number>();
   const VOICES = 32;
-  const done = (src, ...nodes) => { voices++; src.onended = () => { voices--; for (const n of nodes) n.disconnect(); }; };
+  const done = (src: AudioScheduledSourceNode, ...nodes: AudioNode[]) => { voices++; src.onended = () => { voices--; for (const n of nodes) n.disconnect(); }; };
 
   // a sample: a random variant, `gap` ms apart at least (per name), `delay` s from now
-  const play = (name, { x = null, gain = 1, rate = 1, bus = "ui", delay = 0, gap = 30, wet = 0 } = {}) => {
-    const set = samples.get(name);
-    if (!live() || !set || voices >= VOICES) return;
+  const play = (name: string, { x = null, gain = 1, rate = 1, bus = "ui", delay = 0, gap = 30, wet = 0 }: PlayOptions = {}) => {
+    const set = samples.get(name), ctx = live();
+    if (!ctx || !set || voices >= VOICES) return;
     const now = ctx.currentTime;
     if (gap && now - (lastPlayed.get(name) ?? -1) < gap / 1000) return;
     lastPlayed.set(name, now);
@@ -150,8 +200,9 @@ export function createSound({ base, shots, later = {}, beds, volume = 1, level: 
   };
 
   // A bubble rings as a sine that rises in pitch while it decays; bigger (lower) bubbles ring longer.
-  const bubble = ({ x = null, f = 600, gain = 0.2, bus = "water", delay = 0, wet = 0 } = {}) => {
-    if (!live() || voices >= VOICES) return;
+  const bubble = ({ x = null, f = 600, gain = 0.2, bus = "water", delay = 0, wet = 0 }: BubbleOptions = {}) => {
+    const ctx = live();
+    if (!ctx || voices >= VOICES) return;
     const t = ctx.currentTime + delay, dur = 0.035 + 22 / f, o = ctx.createOscillator(), g = ctx.createGain();
     o.frequency.setValueAtTime(f, t);
     o.frequency.exponentialRampToValueAtTime(f * 1.8, t + dur);
@@ -165,8 +216,9 @@ export function createSound({ base, shots, later = {}, beds, volume = 1, level: 
   };
 
   // short bursts of filtered noise: `n` grains over `spread` s, band-passed around `lo`..`hi` Hz
-  const grains = ({ x = null, n = 6, spread = 0.15, lo = 3500, hi = 7500, gain = 0.1, len = [0.008, 0.022], bus = "air", delay = 0 } = {}) => {
-    if (!live()) return;
+  const grains = ({ x = null, n = 6, spread = 0.15, lo = 3500, hi = 7500, gain = 0.1, len = [0.008, 0.022], bus = "air", delay = 0 }: GrainOptions = {}) => {
+    const ctx = live();
+    if (!ctx) return;
     for (let i = 0; i < n && voices < VOICES; i++) {
       const t = ctx.currentTime + delay + rand(0, spread), d = rand(len[0], len[1]);
       const src = ctx.createBufferSource(), bp = ctx.createBiquadFilter(), g = ctx.createGain();
@@ -182,8 +234,9 @@ export function createSound({ base, shots, later = {}, beds, volume = 1, level: 
   };
 
   // a soft swish through the water: noise swept down through a band-pass
-  const swish = ({ x = null, gain = 0.1, bus = "water", from = 1500, to = 320, dur = 0.24 } = {}) => {
-    if (!live() || voices >= VOICES) return;
+  const swish = ({ x = null, gain = 0.1, bus = "water", from = 1500, to = 320, dur = 0.24 }: SwishOptions = {}) => {
+    const ctx = live();
+    if (!ctx || voices >= VOICES) return;
     const t = ctx.currentTime, src = ctx.createBufferSource(), bp = ctx.createBiquadFilter(), g = ctx.createGain();
     src.buffer = noise;
     bp.type = "bandpass"; bp.Q.value = 0.9;
@@ -199,8 +252,9 @@ export function createSound({ base, shots, later = {}, beds, volume = 1, level: 
 
   // Glass chimes: each note a sine with two quickly fading inharmonic partials (glass, not a piano),
   // `gap` s apart, through plenty of reverb.
-  const chime = (notes, { x = null, gain = 0.1, gap = 0.11, bus = "ui", wet = 0.5, decay = 1.8, delay = 0 } = {}) => {
-    if (!live()) return;
+  const chime = (notes: number[], { x = null, gain = 0.1, gap = 0.11, bus = "ui", wet = 0.5, decay = 1.8, delay = 0 }: ChimeOptions = {}) => {
+    const ctx = live();
+    if (!ctx) return;
     notes.forEach((f, i) => {
       if (voices >= VOICES) return;
       const t = ctx.currentTime + delay + i * gap, g = ctx.createGain();
@@ -222,8 +276,9 @@ export function createSound({ base, shots, later = {}, beds, volume = 1, level: 
   };
 
   // a slow, warm chord under a moment (detuned triangles through a low-pass)
-  const pad = (notes, { gain = 0.05, attack = 1.2, hold = 0.8, release = 2.8, bus = "ui", wet = 0.4, cutoff = 900 } = {}) => {
-    if (!live()) return;
+  const pad = (notes: number[], { gain = 0.05, attack = 1.2, hold = 0.8, release = 2.8, bus = "ui", wet = 0.4, cutoff = 900 }: PadOptions = {}) => {
+    const ctx = live();
+    if (!ctx) return;
     const t = ctx.currentTime, lp = ctx.createBiquadFilter(), g = ctx.createGain(), end = t + attack + hold + release;
     lp.type = "lowpass"; lp.frequency.value = cutoff;
     g.gain.setValueAtTime(0, t);
@@ -243,15 +298,19 @@ export function createSound({ base, shots, later = {}, beds, volume = 1, level: 
   };
 
   // Beds loop seamlessly by overlapping copies with equal-power crossfades, each starting at a random point
-  // so the loop never repeats the same way.
+  // so the loop never repeats the same way. Both only run once the context exists and the bed has loaded.
   const XF = 4, CURVE = 64;
   const fadeIn = Float32Array.from({ length: CURVE }, (_, i) => Math.sin(((i / (CURVE - 1)) * Math.PI) / 2));
   const fadeOut = fadeIn.slice().reverse();
   // a random start point that still leaves room for both crossfades (short beds included)
-  const offset = (b) => rand(0, Math.max(0, Math.min(b.buf.duration * 0.5, b.buf.duration - 2 * XF - 1)));
-  const loop = (b, from, rate = 1) => {
-    const when = ctx.currentTime + 0.05, src = ctx.createBufferSource(), g = ctx.createGain(), len = b.buf.duration - from;
-    src.buffer = b.buf;
+  const offset = (b: BedState) => {
+    const buf = b.buf!;
+    return rand(0, Math.max(0, Math.min(buf.duration * 0.5, buf.duration - 2 * XF - 1)));
+  };
+  const loop = (b: BedState, from: number, rate = 1) => {
+    const ac = ctx!, buf = b.buf!;
+    const when = ac.currentTime + 0.05, src = ac.createBufferSource(), g = ac.createGain(), len = buf.duration - from;
+    src.buffer = buf;
     if (rate !== 1) {
       // spinning back up after a pause
       src.playbackRate.setValueAtTime(rate, when);
@@ -260,14 +319,14 @@ export function createSound({ base, shots, later = {}, beds, volume = 1, level: 
     g.gain.value = 0;
     g.gain.setValueCurveAtTime(fadeIn, when, rate !== 1 ? 0.3 : XF);
     g.gain.setValueCurveAtTime(fadeOut, when + len - XF, XF);
-    src.connect(g).connect(b.gain);
+    src.connect(g).connect(b.gain!);
     src.start(when, from);
     b.srcs.add(src);
     src.onended = () => { b.srcs.delete(src); g.disconnect(); };
-    b.timer = setTimeout(() => loop(b, offset(b)), (len - XF) * 1000);
+    b.timer = window.setTimeout(() => loop(b, offset(b)), (len - XF) * 1000);
   };
 
-  const ramp = (param, value, tau) => param.setTargetAtTime(value, ctx.currentTime, tau);
+  const ramp = (param: AudioParam, value: number, tau: number) => param.setTargetAtTime(value, ctx!.currentTime, tau);
   return {
     play, bubble, grains, swish, chime, pad,
     // a bed's level, 0..1 (eased)
@@ -275,7 +334,7 @@ export function createSound({ base, shots, later = {}, beds, volume = 1, level: 
       const b = bedState[name];
       if (Math.abs(level - b.level) < 0.002) return;
       b.level = level;
-      if (ctx && !frozen) ramp(b.gain.gain, level, 0.5);
+      if (ctx && !frozen) ramp(b.gain!.gain, level, 0.5);
     },
     // a bus's low-pass cutoff in Hz, and how much of it goes to the reverb
     filter(bus, hz) { if (ctx) ramp(buses[bus].filter.frequency, hz, 0.08); },
@@ -293,10 +352,10 @@ export function createSound({ base, shots, later = {}, beds, volume = 1, level: 
             s.playbackRate.setTargetAtTime(0.2, ctx.currentTime, 0.25);
             s.stop(ctx.currentTime + 0.9);
           }
-          ramp(b.gain.gain, 0, 0.22);
+          ramp(b.gain!.gain, 0, 0.22);
         } else {
           loop(b, offset(b), 0.35);
-          ramp(b.gain.gain, b.level, 0.2);
+          ramp(b.gain!.gain, b.level, 0.2);
         }
       }
     },
@@ -311,13 +370,14 @@ export function createSound({ base, shots, later = {}, beds, volume = 1, level: 
       muted = m;
       localStorage.setItem(storeKey, m ? "off" : "on");
       if (!ctx) return;
+      const ac = ctx;
       if (m) {
         // after a beat, so the click that muted it is still heard
-        master.gain.setTargetAtTime(0, ctx.currentTime + 0.12, 0.04);
-        setTimeout(() => muted && ctx.suspend(), 400);
+        master.gain.setTargetAtTime(0, ac.currentTime + 0.12, 0.04);
+        setTimeout(() => muted && ac.suspend(), 400);
       } else {
-        ctx.resume();
-        master.gain.cancelScheduledValues(ctx.currentTime);
+        ac.resume();
+        master.gain.cancelScheduledValues(ac.currentTime);
         ramp(master.gain, gainFor(), 0.05);
       }
     },

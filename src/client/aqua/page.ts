@@ -1,0 +1,1358 @@
+import { createAquaGlass } from "./glass";
+import type { AquaGlass } from "./glass";
+import { scene } from "./scene";
+import { createSound } from "./sound";
+
+type Point = [x: number, y: number];
+
+const reduced = matchMedia("(prefers-reduced-motion: reduce)").matches;
+const rand = (a: number, b: number) => a + Math.random() * (b - a);
+
+// ---------- sound ----------
+// CC0 recordings (/assets/sound, see CREDITS.md) plus a few synthesized voices, through ./sound:
+// `ui` sounds sit on the glass, `air` ones above the water and `water` ones in the sea. Where the view is
+// sets the mix (see the end of this script): the air muffles as you go under, the sea is muffled from above.
+const sound = createSound({
+  base: "/assets/sound/",
+  storeKey: "aqua-sound",
+  volume: 0.55,
+  level: 0.5, // where the volume slider starts
+  shots: {
+    "splash-in": 2, "splash-out": 3, flake: 3, bubbles: 5, "bubble-form": 1, pop: 2, sand: 1, crunch: 3, drip: 4,
+    "ui-tick-001": 1, "ui-tick-002": 1, "ui-select-001": 1, "ui-glass-001": 1, "ui-minimize-001": 1,
+    "ui-maximize-001": 1, "ui-switch-002": 1, "ui-toggle-001": 1, "ui-toggle-002": 1,
+  },
+  later: { "thunder-far": 2, "thunder-near": 2, "thunder-close": 2 },
+  beds: { "bed-under": "water", "bed-day": "air", "bed-night": "air", "bed-rain": "air", "bed-storm": "air" },
+});
+// the element an event happened on (pointer and mouse events always target elements here)
+const targetOf = (e: Event) => e.target as Element;
+// hovering a link or button ticks softly; following a link drips
+{
+  let hovered: Element | null = null;
+  window.addEventListener("pointerover", (e) => {
+    if (e.pointerType !== "mouse") return;
+    const el = targetOf(e).closest("a, button");
+    if (el === hovered) return;
+    hovered = el;
+    if (el && !(el instanceof HTMLButtonElement && el.disabled)) sound?.play("ui-tick-002", { x: e.clientX, gain: 0.05, rate: rand(0.95, 1.08), gap: 60 });
+  }, { passive: true });
+  window.addEventListener("click", (e) => {
+    if (targetOf(e).closest("a")) sound?.play("drip", { x: e.clientX, gain: 0.3 });
+  });
+}
+
+// rotating name: depth and chrome face swap together so the extrusion never lags the letters
+{
+  const names = ["logix.wtf", "logixism", "logix.lol", "logix"];
+  const word = document.querySelector<HTMLElement>("[data-word]")!;
+  const layers = [...word.children];
+  let i = 0;
+  setInterval(async () => {
+    i = (i + 1) % names.length;
+    if (reduced) { for (const l of layers) l.textContent = names[i]; return; }
+    const out = word.animate([{ opacity: 1, transform: "none", filter: "blur(0)" }, { opacity: 0, transform: "translateY(-.3em) scale(.92)", filter: "blur(6px)" }], { duration: 200, easing: "cubic-bezier(.4,0,1,1)", fill: "forwards" });
+    await out.finished;
+    for (const l of layers) l.textContent = names[i];
+    out.cancel();
+    word.animate([{ opacity: 0, transform: "translateY(.35em) scale(.92)", filter: "blur(6px)" }, { opacity: 1, transform: "none", filter: "blur(0)" }], { duration: 480, easing: "cubic-bezier(.16,1,.3,1)" });
+  }, 2800);
+}
+
+// odometer: one drum per digit. Each strip is 0-9 plus a trailing 0, so 9 -> 0 keeps rolling
+// forward onto the extra 0 and then snaps back to the first one.
+const odo = document.querySelector<HTMLElement>("[data-odo]")!;
+const DRUMS = 7, STEP = 100 / 11;
+let count = Number(odo.dataset.odo);
+const drums = Array.from({ length: DRUMS }, () => {
+  const s = document.createElement("span"); const b = document.createElement("b");
+  s.className = "drum";
+  b.innerHTML = [..."01234567890"].map((d) => `<i>${d}</i>`).join("");
+  s.append(b); odo.append(s);
+  return { b, d: 0 };
+});
+const showCount = ({ stagger = 0, duration = "" }: { stagger?: number; duration?: string } = {}) => {
+  const ds = String(count).padStart(DRUMS, "0").slice(-DRUMS);
+  const odoX = odo.getBoundingClientRect().left, secs = parseFloat(duration) || 2.4; // .drum b's transition
+  drums.forEach((dr, i) => {
+    const next = Number(ds[i]);
+    if (next === dr.d) return;
+    const wrap = dr.d === 9 && next === 0;
+    // the drum ratchets once per digit it rolls past, quick at first then slowing as the spring settles
+    // (ticks spaced on an ease-out cubic over the first ~45% of the transition)
+    const steps = (next - dr.d + 10) % 10;
+    for (let k = 1; k <= steps; k++) {
+      const delay = (stagger * i) / 1000 + secs * 0.45 * (1 - (1 - k / steps) ** (1 / 3));
+      sound?.play("ui-tick-001", { x: odoX + 24 * i, gain: 0.14, rate: 1 + i * 0.04 + rand(-0.03, 0.03), delay, gap: 0 });
+    }
+    dr.d = next;
+    const spin = () => {
+      dr.b.style.transitionDuration = duration;
+      dr.b.style.translate = `0 ${-(wrap ? 10 : next) * STEP}%`;
+      if (!wrap) return;
+      dr.b.addEventListener("transitionend", () => {
+        if (dr.d !== 0) return;
+        dr.b.style.transition = "none"; dr.b.style.translate = "0 0";
+        void dr.b.offsetWidth; dr.b.style.transition = "";
+      }, { once: true });
+    };
+    if (stagger) setTimeout(spin, i * stagger);
+    else spin();
+  });
+  odo.setAttribute("aria-label", `${count.toLocaleString("en")} page views`);
+};
+document.querySelector<HTMLButtonElement>(".counter .ok")!.addEventListener("click", (e) => {
+  count++;
+  showCount({ duration: ".7s" });
+  sound?.play("drip", { x: e.clientX, gain: 0.3 });
+  sound?.play("ui-glass-001", { gain: 0.2, delay: 0.32 });
+  // the server keeps the real count: once it answers, the odometer rolls on to it (a refused or failed
+  // request just keeps the local count)
+  fetch("/api/views", { method: "POST" })
+    .then(async (res) => {
+      if (!res.ok) return;
+      const body: unknown = await res.json();
+      if (typeof body !== "object" || body === null || !("views" in body) || typeof body.views !== "string") return;
+      const views = Number(body.views);
+      if (views === count) return;
+      count = views;
+      showCount({ duration: ".7s" });
+    })
+    .catch(() => {});
+});
+
+// scroll reveal
+const io = new IntersectionObserver((entries) => {
+  for (const e of entries) {
+    if (!e.isIntersecting) continue;
+    e.target.classList.add("in");
+    io.unobserve(e.target);
+    if (e.target.classList.contains("w-counter")) showCount({ stagger: 90 });
+  }
+}, { threshold: 0.15 });
+document.querySelectorAll(".reveal").forEach((el) => io.observe(el));
+
+// draggable windows (mouse only; touch keeps scrolling)
+let z = 1;
+for (const win of document.querySelectorAll<HTMLElement>(".xp")) {
+  const bar = win.querySelector<HTMLElement>(".xp-title")!;
+  let start: { x: number; y: number; dx: number; dy: number } | null = null;
+  bar.addEventListener("pointerdown", (e) => {
+    if (e.pointerType !== "mouse" || targetOf(e).closest(".xp-close")) return;
+    const s = getComputedStyle(win);
+    start = { x: e.clientX, y: e.clientY, dx: parseFloat(s.getPropertyValue("--dx")) || 0, dy: parseFloat(s.getPropertyValue("--dy")) || 0 };
+    win.style.zIndex = String(++z); win.classList.add("dragging"); bar.setPointerCapture(e.pointerId);
+    sound?.play("ui-select-001", { x: e.clientX, gain: 0.18 });
+  });
+  bar.addEventListener("pointermove", (e) => {
+    if (!start) return;
+    win.style.setProperty("--dx", `${start.dx + e.clientX - start.x}px`);
+    win.style.setProperty("--dy", `${start.dy + e.clientY - start.y}px`);
+  });
+  const end = () => { start = null; win.classList.remove("dragging"); };
+  bar.addEventListener("pointerup", end); bar.addEventListener("pointercancel", end);
+}
+
+// Ordered dither for the XP windows: the background's 8×8 Bayer quantiser as an SVG filter, with the same
+// 3 css px threshold cells. Colours are quantised per device pixel without pixelating, so text stays readable.
+{
+  const LEVELS = 8, CELL = 3, n = LEVELS - 1;
+  // same matrix as bayer8() in glass.ts
+  const b2 = (x: number, y: number) => (y & 1 ? (x & 1 ? 0.25 : 0.75) : (x & 1 ? 0.5 : 0));
+  let rects = "";
+  for (let y = 0; y < 8; y++) for (let x = 0; x < 8; x++) {
+    const g = Math.round((b2(x, y) + b2(x >> 1, y >> 1) / 4 + b2(x >> 2, y >> 2) / 16) * 255);
+    rects += `<rect x="${x}" y="${y}" width="1" height="1" fill="rgb(${g} ${g} ${g})"/>`;
+  }
+  const tile = `data:image/svg+xml,${encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" width="8" height="8" shape-rendering="crispEdges">${rects}</svg>`)}`;
+  const steps = Array.from({ length: LEVELS }, (_, k) => (k / n).toFixed(4)).join(" ");
+  // floor(c*n + t)/n: bias by the threshold, then a discrete table with LEVELS bins over (c*n + t)/LEVELS.
+  // The colour is quantised fully opaque and the source alpha (rounded corners) is restored at the end.
+  // (The stylesheet takes the .dither-defs svg out of the layout.)
+  document.body.insertAdjacentHTML("beforeend", `
+    <svg width="0" height="0" class="dither-defs" aria-hidden="true">
+      <filter id="dither" x="0" y="0" width="100%" height="100%" color-interpolation-filters="sRGB">
+        <feImage href="${tile}" x="0" y="0" width="${8 * CELL}" height="${8 * CELL}" preserveAspectRatio="none" result="cell"/>
+        <feTile in="cell" result="bayer"/>
+        <feColorMatrix in="SourceGraphic" values="1 0 0 0 0  0 1 0 0 0  0 0 1 0 0  0 0 0 0 1" result="opaque"/>
+        <feComposite in="opaque" in2="bayer" operator="arithmetic" k2="${n / LEVELS}" k3="${1 / LEVELS}" result="biased"/>
+        <feComponentTransfer in="biased" result="quantised">
+          <feFuncR type="discrete" tableValues="${steps}"/>
+          <feFuncG type="discrete" tableValues="${steps}"/>
+          <feFuncB type="discrete" tableValues="${steps}"/>
+        </feComponentTransfer>
+        <feComposite in="quantised" in2="SourceGraphic" operator="in"/>
+      </filter>
+    </svg>`);
+}
+
+// cursor sparkle trail
+if (!reduced) {
+  const glyphs = ["✦", "✧", "⋆", "✦"], colors = ["#ffffff", "#bff6ff", "#ffd6f7", "#fff6b0"];
+  let last = 0;
+  window.addEventListener("pointermove", (e) => {
+    if (e.pointerType !== "mouse" || performance.now() - last < 40) return;
+    last = performance.now();
+    const s = document.createElement("span");
+    s.className = "spark"; s.textContent = glyphs[(Math.random() * glyphs.length) | 0];
+    s.style.left = `${e.clientX - 6}px`; s.style.top = `${e.clientY - 8}px`; s.style.color = colors[(Math.random() * colors.length) | 0];
+    document.body.append(s);
+    s.animate([{ opacity: 1, transform: "scale(1) rotate(0)" }, { opacity: 0, transform: `translate(${(Math.random() - .5) * 30}px, ${20 + Math.random() * 30}px) scale(.3) rotate(${Math.random() * 180}deg)` }], { duration: 800, easing: "ease-out" }).finished.then(() => s.remove());
+  }, { passive: true });
+}
+
+// ---------- background: Bliss sky, glossy hills, waterline, aquarium ----------
+// (the shader is `scene`, in ./scene)
+
+// How far down the scene the view is (0 = sky, 1 = sea floor): the scroll position, or during the
+// screensaver a slow drift through the water (blended in and out; see the screensaver section).
+const scrollProgress = () => scrollY / Math.max(1, document.documentElement.scrollHeight - innerHeight);
+const progress = () => {
+  const b = saverBlend(), p = scrollProgress();
+  return b ? p + (saverView() - p) * b : p;
+};
+const camera = () => progress() * innerHeight * 0.95;
+const waterline = () => innerHeight * 0.86 - camera();
+// the sea floor at x, in world px (mirrors floorY in the shader)
+const floorAt = (x: number) => innerHeight * 1.84 + Math.sin(x * 0.008) * 14 + Math.sin(x * 0.03) * 4;
+const smooth = (a: number, b: number, x: number) => { const k = Math.min(1, Math.max(0, (x - a) / (b - a))); return k * k * (3 - 2 * k); };
+
+// ---------- sea clock ----------
+// Everything in the sea (fish, food, plants, splashes, day and night, sinking window bubbles) runs on this
+// clock, which skips the time the sea spent frozen by the media player's pause button.
+let seaFrozenAt: number | null = null, seaLost = 0;
+const seaNow = () => (seaFrozenAt ?? performance.now()) - seaLost;
+
+// ---------- screensaver ----------
+// After a minute without input the page fades away, the cursor hides and the view drifts slowly through the
+// aquarium, from just under the surface down to the sea floor and back. Any input brings it all back; the
+// click that wakes it does nothing else. Skipped with reduced motion.
+interface Saver {
+  on: boolean;
+  // the blend eases from `from` to `to`, starting at `edge` (performance.now ms)
+  from: number;
+  to: number;
+  edge: number;
+}
+const IDLE_MS = 60000, SAVER_FADE = 3000;
+const saver: Saver = { on: false, from: 0, to: 0, edge: -Infinity };
+// 0..1, eased over SAVER_FADE from wherever it was when it last switched
+const saverBlend = () => saver.from + (saver.to - saver.from) * smooth(0, 1, (performance.now() - saver.edge) / SAVER_FADE);
+const saverView = () => 0.55 - 0.3 * Math.cos((seaNow() / 1000) * 0.05);
+if (!reduced) {
+  let idle: ReturnType<typeof setTimeout> | undefined, at: Point | null = null, swallow = false;
+  const set = (on: boolean) => {
+    if (on === saver.on) return;
+    Object.assign(saver, { on, from: saverBlend(), to: on ? 1 : 0, edge: performance.now() });
+    document.documentElement.classList.toggle("screensaver", on);
+  };
+  const awake = () => {
+    set(false);
+    clearTimeout(idle);
+    idle = setTimeout(() => set(true), IDLE_MS);
+  };
+  window.addEventListener("pointermove", (e) => {
+    // a still mouse can report tiny moves; it has to really move to wake the page
+    if (saver.on && at && Math.hypot(e.clientX - at[0], e.clientY - at[1]) < 4) return;
+    at = [e.clientX, e.clientY];
+    awake();
+  }, { passive: true });
+  window.addEventListener("pointerdown", (e) => {
+    if (saver.on) {
+      e.stopPropagation();
+      e.preventDefault();
+      swallow = true;
+    }
+    awake();
+  }, { capture: true });
+  window.addEventListener("click", (e) => {
+    if (!swallow) return;
+    swallow = false;
+    e.stopPropagation();
+    e.preventDefault();
+  }, { capture: true });
+  for (const type of ["keydown", "wheel", "touchstart", "scroll"]) window.addEventListener(type, awake, { passive: true, capture: true });
+  awake();
+}
+
+// ---------- day and night ----------
+// Clicking the sun sets it and brings the night (moon, stars, aurora, glowing plankton); clicking the moon
+// brings the day back. `night` eases toward its target and drives the shader's u_night.
+let night = 0, nightTarget = 0, nightClock = seaNow();
+const nightLevel = () => {
+  const now = seaNow(), step = (now - nightClock) / 3500;
+  nightClock = now;
+  night = nightTarget > night ? Math.min(nightTarget, night + step) : Math.max(nightTarget, night - step);
+  return night;
+};
+// the sun or moon, whichever is up, in screen px, with how near counts as on it (mirrors the shader: sun
+// radius 58, moon 46)
+const skyBody = () => {
+  const V = innerHeight, x = innerWidth * 0.84, cam = camera();
+  return night < 0.5
+    ? { x, y: V * (0.1 + 0.55 * smooth(0, 0.55, night)) - cam, r: 70 }
+    : { x, y: V * (0.65 - 0.53 * smooth(0.45, 1, night)) - cam, r: 58 };
+};
+const onSkyBody = (x: number, y: number) => { const b = skyBody(); return Math.hypot(x - b.x, y - b.y) < b.r && y < waterline(); };
+
+// ---------- avatar ----------
+// The light on the orb's glass slides toward the mouse (within about 1.5 orb widths), see the .orb-wrap CSS;
+// with reduced motion it holds still. Night and rain reach it through --night / --rain, set with the weather
+// below.
+{
+  const wrap = document.querySelector<HTMLElement>(".orb-wrap")!;
+  if (!reduced) {
+    let queued = false, at: Point | null = null;
+    const apply = () => {
+      queued = false;
+      let px = 0, py = 0;
+      if (at) {
+        const r = wrap.getBoundingClientRect(), reach = r.width * 1.5;
+        px = Math.max(-1, Math.min(1, (at[0] - (r.left + r.width / 2)) / reach));
+        py = Math.max(-1, Math.min(1, (at[1] - (r.top + r.height / 2)) / reach));
+      }
+      wrap.style.setProperty("--px", px.toFixed(3));
+      wrap.style.setProperty("--py", py.toFixed(3));
+    };
+    const track = (p: Point | null) => { at = p; if (!queued) { queued = true; requestAnimationFrame(apply); } };
+    window.addEventListener("pointermove", (e) => { if (e.pointerType === "mouse") track([e.clientX, e.clientY]); }, { passive: true });
+    document.documentElement.addEventListener("pointerleave", () => track(null));
+  }
+}
+
+// ---------- weather ----------
+// Every few minutes clouds roll in and it rains for a minute or two (a third of the time a thunderstorm),
+// then clears. `weather.level` (0 clear .. 1 storm) eases toward its target like day and night do and drives
+// the shader's u_rain, the rain, and the rain sounds. Rain falls in world coordinates and lands on the
+// surface with a ring (and now and then a ripple underwater); in a storm, lightning flashes in the clouds,
+// sometimes as a bolt, and thunder follows after a delay that grows with distance. Flashes stay soft and at
+// least 5 s apart; with reduced motion there is no lightning or falling rain, only the overcast and the
+// rain's sound. ?rain starts a storm right away.
+interface Weather {
+  level: number;
+  target: number;
+  storm: boolean;
+  // when `level` last eased (sea clock ms)
+  clock: number;
+}
+// a falling raindrop (world px, px/s)
+interface Raindrop { x: number; y: number; vx: number; vy: number }
+// a ring where a raindrop landed (world x, sea clock ms)
+interface Ring { x: number; t0: number }
+// a lightning flash (sea clock ms); pts are the bolt's lines (world px) when it struck within sight
+interface Bolt { t0: number; peak: number; pts: Point[][] | null }
+const weather: Weather = { level: 0, target: 0, storm: false, clock: seaNow() };
+const rainLevel = () => {
+  const now = seaNow(), step = (now - weather.clock) / 10000; // clouds roll in over ~10s
+  weather.clock = now;
+  weather.level = weather.target > weather.level ? Math.min(weather.target, weather.level + step) : Math.max(weather.target, weather.level - step);
+  return weather.level;
+};
+{
+  const forced = new URLSearchParams(location.search).has("rain");
+  const cycle = (wait: number): ReturnType<typeof setTimeout> => setTimeout(() => {
+    weather.storm = forced || Math.random() < 0.35;
+    weather.target = weather.storm ? 1 : rand(0.45, 0.75);
+    setTimeout(() => {
+      weather.target = 0;
+      weather.storm = false;
+      cycle(rand(120, 300) * 1000);
+    }, rand(50, 110) * 1000);
+  }, wait);
+  cycle(forced ? 300 : rand(40, 80) * 1000);
+}
+// night and rain for the CSS (the avatar orb glows at night, rain runs down its glass)
+{
+  const root = document.documentElement.style;
+  let n0 = -1, r0 = -1;
+  setInterval(() => {
+    if (Math.abs(night - n0) > 0.01) root.setProperty("--night", (n0 = night).toFixed(2));
+    if (Math.abs(weather.level - r0) > 0.01) root.setProperty("--rain", (r0 = weather.level).toFixed(2));
+  }, 150);
+}
+const raindrops: Raindrop[] = [], rings: Ring[] = [];
+let rainCarry = 0, plinkAt = 0, boltAt = 0, bolt: Bolt | null = null;
+// a bolt's light: a bright flick and a second, weaker one, fading in a fraction of a second
+const flashLevel = () => {
+  if (!bolt) return 0;
+  const a = (seaNow() - bolt.t0) / 1000;
+  if (a > 1.2) return 0;
+  return bolt.peak * (Math.exp(-a / 0.08) + (a > 0.17 ? 0.7 * Math.exp(-(a - 0.17) / 0.12) : 0));
+};
+const strike = (now: number, W: number, V: number) => {
+  // how far: close strikes are bright with a sharp crack right after; far ones only light the clouds and
+  // rumble in seconds later
+  const far = Math.random(), x = rand(0.08, 0.92) * W;
+  bolt = { t0: now, peak: 0.6 * (1 - 0.55 * far), pts: null };
+  if (far < 0.6) {
+    // a jagged bolt from the clouds to the hills, with one fork (world y)
+    const pts: Point[] = [[x, V * 0.06]], end = V * rand(0.5, 0.58);
+    let bx = x;
+    for (let y = V * 0.06; y < end;) {
+      y = Math.min(end, y + rand(14, 34));
+      bx += rand(-22, 22);
+      pts.push([bx, y]);
+    }
+    const at = pts[(pts.length * rand(0.3, 0.6)) | 0], fork = [at], side = Math.random() < 0.5 ? -1 : 1;
+    for (let i = 0, fx = at[0], fy = at[1]; i < 4; i++) fork.push([(fx += side * rand(6, 26)), (fy += rand(14, 26))]);
+    bolt.pts = [pts, fork];
+  }
+  const kind = far < 0.25 ? "thunder-close" : far < 0.6 ? "thunder-near" : "thunder-far";
+  sound?.play(kind, { x, gain: 0.75 - 0.35 * far, rate: rand(0.9, 1.05), bus: "air", wet: 0.2 + 0.3 * far, delay: 0.15 + far * 3.5, gap: 0 });
+};
+const drawWeather = (ctx: CanvasRenderingContext2D, now: number, dt: number, cam: number, V: number, W: number) => {
+  const R = weather.level, S = V * 0.86, wl = S - cam;
+  if (reduced || wl < -40) { raindrops.length = rings.length = 0; return; }
+  // new drops across the top of the view (and a bit to the right, since the wind blows them left)
+  rainCarry += dt * R * 300 * (W / 1400);
+  for (; rainCarry >= 1; rainCarry--) {
+    const vy = rand(850, 1150);
+    raindrops.push({ x: rand(-20, W + 220), y: cam - rand(0, 80), vy, vx: -vy * 0.2 });
+  }
+  ctx.lineWidth = 3;
+  ctx.strokeStyle = `rgb(215 232 255 / ${((0.3 + 0.25 * R) * (1 - 0.35 * night)).toFixed(3)})`;
+  ctx.beginPath();
+  for (let i = raindrops.length - 1; i >= 0; i--) {
+    const d = raindrops[i];
+    d.x += d.vx * dt;
+    d.y += d.vy * dt;
+    if (d.y >= S) {
+      // into the sea: a ring on the surface, now and then a ripple below and a tiny high plink (the bubble a
+      // raindrop traps is what rain on water sounds like)
+      raindrops.splice(i, 1);
+      if (d.x < -10 || d.x > W + 10) continue;
+      if (rings.length < 160) rings.push({ x: d.x, t0: now });
+      if (Math.random() < 0.08) glass!.ripple(d.x, wl + 8, 0.12);
+      if (now > plinkAt) {
+        plinkAt = now + rand(50, 140);
+        sound?.bubble({ x: d.x, f: rand(2200, 5200), gain: 0.03 * R, bus: "air" });
+      }
+      continue;
+    }
+    ctx.moveTo(d.x, d.y - cam);
+    ctx.lineTo(d.x - d.vx * 0.022, d.y - cam - d.vy * 0.022);
+  }
+  ctx.stroke();
+  // rings: flattened by perspective, widening and fading over 0.6s; drawn in 5 fade steps, one stroke each
+  while (rings.length && now - rings[0].t0 >= 600) rings.shift();
+  ctx.lineWidth = 2;
+  for (let step = 0; step < 5; step++) {
+    ctx.strokeStyle = `rgb(235 248 255 / ${(0.55 * (1 - (step + 0.5) / 5)).toFixed(3)})`;
+    ctx.beginPath();
+    for (const r of rings) {
+      const a = (now - r.t0) / 600;
+      if (((a * 5) | 0) !== step) continue;
+      const rx = 3 + a * 22;
+      ctx.moveTo(r.x + rx, wl + 3);
+      ctx.ellipse(r.x, wl + 3, rx, rx * 0.28, 0, 0, Math.PI * 2);
+    }
+    ctx.stroke();
+  }
+  // lightning, in a storm while the sky is in view
+  if (weather.storm && R > 0.75 && wl > 60 && seaFrozenAt === null && now > boltAt) {
+    if (boltAt) strike(now, W, V);
+    boltAt = now + rand(5000, 16000);
+  }
+  if (bolt?.pts && now - bolt.t0 < 260) {
+    const fade = 1 - (now - bolt.t0) / 260;
+    ctx.lineCap = ctx.lineJoin = "round";
+    for (const [w, a] of [[10, 0.25], [3, 0.95]]) {
+      ctx.lineWidth = w;
+      ctx.strokeStyle = `rgb(238 244 255 / ${(a * fade).toFixed(3)})`;
+      ctx.beginPath();
+      for (const line of bolt.pts) line.forEach(([x, y], i) => (i ? ctx.lineTo(x, y - cam) : ctx.moveTo(x, y - cam)));
+      ctx.stroke();
+    }
+  }
+};
+window.addEventListener("pointermove", (e) => {
+  const free = targetOf(e).closest("a, button, .xp") === null, root = document.documentElement.classList;
+  root.toggle("over-sky", free && onSkyBody(e.clientX, e.clientY));
+  root.toggle("over-sand", free && e.clientY + camera() > floorAt(e.clientX) - 6);
+}, { passive: true });
+
+// ---------- fish ----------
+// Kenney fish sprites (CC0, see /assets/fish/CREDITS.md), drawn into the scene's sprite layer so they are
+// pixelated and dithered together with the water. All sprites face right.
+const FISH = Object.fromEntries(["orange", "yellow", "red", "pink", "green", "brown", "grey"].map((name): [string, HTMLImageElement] => {
+  const img = new Image();
+  img.src = `/assets/fish/${name}.png`;
+  return [name, img];
+}));
+// how a fish of the school looks and where it swims
+interface FishSpec {
+  src: string;
+  w: number;
+  speed: number;
+  depth: number;
+  phase: number;
+  alpha?: number;
+}
+// A leap (see leapStep): queued with its direction, distance D, height H above the surface and start time
+// (sea clock ms; an aimed leap also sets its duration T). Taking off fixes x0 and d0 and, if unset, T.
+interface Leap {
+  dir: number;
+  D: number;
+  H: number;
+  T?: number;
+  start: number;
+  above: boolean;
+  x0?: number;
+  d0?: number;
+}
+interface Fish extends FishSpec {
+  img: HTMLImageElement;
+  wig: number;
+  x: number | null;
+  y: number;
+  vx: number;
+  vy: number;
+  face: number;
+  beat: number;
+  plant: Plant | null;
+  full: number;
+  leap: Leap | null;
+  // whether it was darting off from the pointer last frame
+  spooked?: boolean;
+}
+// a fish that has been placed (it has an x)
+type PlacedFish = Fish & { x: number };
+// The school lives in the shader's world coordinates, so it stays below the waterline while scrolling.
+const SCHOOL = [
+  { src: "orange", w: 44, speed: 48, depth: .1, phase: .1 },
+  { src: "orange", w: 38, speed: 48, depth: .14, phase: .135 },
+  { src: "orange", w: 34, speed: 48, depth: .07, phase: .16 },
+  { src: "yellow", w: 50, speed: -34, depth: .3, phase: .55 },
+  { src: "red", w: 46, speed: 26, depth: .45, phase: .3 },
+  { src: "pink", w: 32, speed: -44, depth: .58, phase: .8 },
+  { src: "pink", w: 28, speed: -44, depth: .62, phase: .83, alpha: .7 },
+  { src: "green", w: 44, speed: 30, depth: .7, phase: .05 },
+  { src: "brown", w: 40, speed: -14, depth: .82, phase: .65 },
+  { src: "grey", w: 48, speed: 36, depth: .38, phase: .9, alpha: .7 },
+].map((f: FishSpec, i): Fish => ({
+  ...f, img: FISH[f.src], wig: 0.5 + (i % 4) * 0.12,
+  // steered state: position (x screen, y world px; set on the first frame), velocity, facing (±1), tail-beat phase
+  x: null, y: 0, vx: 0, vy: 0, face: Math.sign(f.speed), beat: f.phase * 20,
+  // grazing: the plant it's heading for, and when it's hungry again (performance.now ms)
+  plant: null, full: 0,
+  // a leap in progress or queued (see leapStep), else null
+  leap: null,
+}));
+const speedScale = reduced ? 0.2 : 1;
+const WIGGLE = reduced ? 0 : (4 * Math.PI) / 180; // tail swing, ±4°
+const GRAVITY = 900; // px/s², splash droplets
+// a splash droplet: thrown from (x, y) (screen px) at t0 (sea clock ms) with velocity (vx, vy), radius r,
+// gone after T s
+interface SplashDrop { x: number; y: number; t0: number; vx: number; vy: number; r: number; T: number }
+const drops: SplashDrop[] = [];
+
+// Interaction: fish scatter from the pointer, and clicking drops food that nearby fish swim over to eat.
+// In the water a click drops one pellet (plus the bubbles); above it, it sprinkles a pinch of flakes that
+// fall in. Pellets live in world coordinates, so they scroll with the water.
+const FLEE_R = 120, FOOD_R = 380, MAX_PELLETS = 40;
+// A tub of flake food: mostly warm, some spirulina green and yellow, the odd fancy colour (weights sum to 1)
+const FOOD_COLORS: [color: string, weight: number][] = [
+  ["#e07a2a", .28], ["#b8642c", .16], ["#d6402c", .16], ["#f0b43a", .1], ["#6fa83a", .12],
+  ["#8a5a32", .08], ["#ff6fb4", .04], ["#9a6cf0", .03], ["#3fa6ff", .03],
+];
+const foodColor = () => {
+  let r = Math.random();
+  for (const [c, w] of FOOD_COLORS) if ((r -= w) < 0) return c;
+  return FOOD_COLORS[0][0];
+};
+// a pellet or flake (world px): in the air (falling with velocity vx, vy) or sinking in the water, wobbling
+// on phase ph; born is when it hit the water (sea clock ms)
+interface Pellet { x: number; y: number; air: boolean; vx: number; vy: number; ph: number; born: number; color: string }
+const pellets: Pellet[] = [];
+let pointer: { x: number; y: number } | null = null;
+window.addEventListener("pointermove", (e) => { pointer = { x: e.clientX, y: e.clientY }; }, { passive: true });
+document.documentElement.addEventListener("pointerleave", () => { pointer = null; });
+// a finger only scares fish while it is down
+window.addEventListener("pointerup", (e) => { if (e.pointerType !== "mouse") pointer = null; });
+const dropFood = (x: number, y: number, air: boolean, vx = 0, vy = 0) => {
+  if (pellets.length >= MAX_PELLETS) pellets.shift();
+  pellets.push({ x, y: y + camera(), air, vx, vy, ph: rand(0, 6.3), born: seaNow(), color: foodColor() });
+};
+// ---------- plants ----------
+// Clicking the sand plants something colourful that grows in and sways. The sea floor comfortably holds
+// PLANT_ROOM plants: fish nibble those now and then, but a bite never takes more than they can regrow.
+// Plant past that and the fish eat the excess (the newest plants first) down to nothing, sooner and harder
+// the more crowded it is. At MAX_PLANTS the sand takes no more until the fish have cleared some.
+type PlantKind = "kelp" | "coral" | "anemone" | "grass";
+// kelp: ribbons offset dx from the root, h tall and w wide, swaying on phase ph
+interface KelpBlade { dx: number; h: number; w: number; ph: number }
+// grass: blades offset dx from the root, h tall, leaning by lean, swaying on phase ph
+interface GrassBlade { dx: number; h: number; lean: number; ph: number }
+// coral: segments [x1, y1, x2, y2, width, isTip] (see growCoral)
+type CoralSegment = [x1: number, y1: number, x2: number, y2: number, w: number, tip: boolean];
+// anemone: tentacles at angle a, len long, swaying on phase ph
+interface Tentacle { a: number; len: number; ph: number }
+// x is world px; born is when it was planted (sea clock ms); size (0..1) is how much is left uneaten
+interface PlantBase { main: string; light: string; x: number; born: number; size: number; h: number }
+type Plant = PlantBase & (
+  | { kind: "kelp"; parts: KelpBlade[] }
+  | { kind: "grass"; parts: GrassBlade[] }
+  | { kind: "coral"; parts: CoralSegment[] }
+  | { kind: "anemone"; parts: Tentacle[] }
+);
+// a crumb from a bitten plant or a snapped-up flake (world px, sea clock ms; life in s)
+interface Crumb { x: number; y: number; color: string; vx: number; vy: number; t0: number; life: number }
+const MAX_PLANTS = 40, PLANT_ROOM = 16, NIBBLE_FLOOR = 0.4, REGROW = 0.04; // regrow: size per second
+const PLANT_COLORS: Record<PlantKind, [body: string, highlight: string][]> = { // [body, highlight]
+  kelp: [["#2fd36b", "#9dffb8"], ["#1fc7a6", "#9ffff0"], ["#ff5fa8", "#ffc2de"], ["#a86bff", "#dcc4ff"], ["#ffb02e", "#ffe2a0"]],
+  coral: [["#ff5f6d", "#ffb3ba"], ["#ff9a3c", "#ffd3a8"], ["#ff6fd8", "#ffc4f0"], ["#9b6bff", "#d6c2ff"], ["#3fd6ff", "#b8f1ff"]],
+  anemone: [["#ff7ad9", "#fff0fa"], ["#7dffb2", "#f0fff6"], ["#ffd84a", "#fffbe0"], ["#6fd3ff", "#effaff"]],
+  grass: [["#6be36b", "#c8ffc8"], ["#36c9a0", "#b8ffe9"], ["#c6f04a", "#f2ffc4"], ["#ff8ad6", "#ffd6f1"]],
+};
+const plants: Plant[] = [], bits: Crumb[] = [];
+const pick = <T>(list: readonly T[]): T => list[(Math.random() * list.length) | 0];
+// how loud something at world y is: full on screen, fading to 15% a screen away (still heard, muffled)
+const heard = (wy: number) => {
+  const y = wy - camera(), V = innerHeight;
+  return 1 - 0.85 * smooth(0, V * 0.6, Math.max(-y, y - V));
+};
+// Shapes stay chunky (≥ 2 scene pixels wide) so they survive the 3px pixelation.
+// branching coral: segments [x1, y1, x2, y2, width, isTip] growing up from (x, y)
+const growCoral = (out: CoralSegment[], x: number, y: number, ang: number, len: number, w: number, depth: number): void => {
+  const x2 = x + Math.sin(ang) * len, y2 = y - Math.cos(ang) * len;
+  out.push([x, y, x2, y2, w, depth === 0]);
+  if (depth > 0) for (let i = Math.random() < 0.3 ? 3 : 2; i > 0; i--) growCoral(out, x2, y2, ang + rand(-0.7, 0.7), len * rand(0.6, 0.8), w * 0.7, depth - 1);
+};
+// a plant sounds as it blooms: a muffled sand thump, a bubble and a glass arpeggio in C major pentatonic,
+// lowest for kelp, highest for grass
+const PLANT_NOTES: Record<PlantKind, number[]> = { kelp: [392, 523.3, 587.3], coral: [523.3, 659.3, 784], anemone: [659.3, 784, 1046.5], grass: [784, 1046.5, 1174.7] };
+const plantAt = (x: number) => {
+  if (plants.length >= MAX_PLANTS) {
+    // the sand takes no more: just a dull thump
+    sound?.play("sand", { x, gain: 0.35, rate: 0.75, bus: "water" });
+    return;
+  }
+  const kind = pick<PlantKind>(["kelp", "kelp", "coral", "coral", "anemone", "grass"]);
+  const [main, light] = pick(PLANT_COLORS[kind]);
+  const born = seaNow();
+  let p: Plant;
+  if (kind === "kelp") {
+    const h = rand(90, 170), parts: KelpBlade[] = [];
+    for (let i = 1 + ((Math.random() * 3) | 0); i > 0; i--) parts.push({ dx: rand(-10, 10), h: h * rand(0.7, 1), w: rand(10, 16), ph: rand(0, 6.3) });
+    p = { kind, main, light, x, born, size: 1, h, parts };
+  } else if (kind === "grass") {
+    const h = rand(40, 75), parts: GrassBlade[] = [];
+    for (let i = 5 + ((Math.random() * 4) | 0); i > 0; i--) parts.push({ dx: rand(-14, 14), h: h * rand(0.6, 1), lean: rand(-0.4, 0.4), ph: rand(0, 6.3) });
+    p = { kind, main, light, x, born, size: 1, h, parts };
+  } else if (kind === "coral") {
+    const h = rand(55, 95), parts: CoralSegment[] = [];
+    growCoral(parts, 0, 0, rand(-0.15, 0.15), h * 0.42, 12, 3);
+    p = { kind, main, light, x, born, size: 1, h, parts };
+  } else {
+    const h = rand(36, 54), parts: Tentacle[] = [];
+    const n = 9 + ((Math.random() * 5) | 0);
+    for (let i = 0; i < n; i++) parts.push({ a: -1.1 + (2.2 * i) / (n - 1), len: h * rand(0.7, 1), ph: rand(0, 6.3) });
+    p = { kind, main, light, x, born, size: 1, h, parts };
+  }
+  plants.push(p);
+  sound?.play("sand", { x, gain: 0.5, rate: rand(0.9, 1.1), bus: "water" });
+  sound?.bubble({ x, f: rand(350, 450), gain: 0.1, delay: 0.05 });
+  sound?.chime(PLANT_NOTES[kind], { x, gain: 0.05, gap: 0.07, bus: "water", wet: 0.45, decay: 1.2, delay: 0.08 });
+};
+// pops in over 1.2s with a little overshoot, then shrinks as it's eaten
+const plantScale = (p: Plant, now: number) => {
+  const k = Math.min(1, (now - p.born) / 1200) - 1;
+  return (1 + 2.4 * k ** 3 + 1.4 * k ** 2) * (0.3 + 0.7 * p.size);
+};
+// where a fish bites (world px): a bit over halfway up
+const biteSpot = (p: Plant, now: number): Point => [p.x, floorAt(p.x) + 3 - p.h * plantScale(p, now) * 0.6];
+const crumbs = (x: number, y: number, color: string, n: number) => {
+  for (let i = 0; i < n; i++) bits.push({ x, y, color, vx: rand(-30, 30), vy: rand(-30, 10), t0: seaNow(), life: rand(0.6, 1.2) });
+};
+
+const drawPlant = (ctx: CanvasRenderingContext2D, p: Plant, t: number, now: number, cam: number) => {
+  const s = plantScale(p, now);
+  if (s <= 0.01) return;
+  ctx.save();
+  ctx.translate(p.x, floorAt(p.x) - cam + 3);
+  ctx.scale(s, s);
+  if (night > 0.05) {
+    // at night plants glow softly in their highlight colour, like the fish
+    const r = p.h * 0.75, cy = -p.h * 0.45, glow = ctx.createRadialGradient(0, cy, 0, 0, cy, r);
+    glow.addColorStop(0, p.light);
+    glow.addColorStop(1, `${p.light}00`);
+    ctx.globalAlpha = 0.4 * smooth(0.3, 0.85, night);
+    ctx.fillStyle = glow;
+    ctx.fillRect(-r, cy - r, 2 * r, 2 * r);
+    ctx.globalAlpha = 1;
+  }
+  ctx.lineCap = ctx.lineJoin = "round";
+  if (p.kind === "kelp") {
+    // ribbons that sway more toward the tip, with a rippling edge and a light midrib
+    for (const b of p.parts) {
+      const N = 10, mid: Point[] = [], halves: number[] = [];
+      for (let i = 0; i <= N; i++) {
+        const k = i / N;
+        mid.push([b.dx + Math.sin(t * 1.1 + b.ph + k * 2.2) * k ** 1.4 * 12, -k * b.h]);
+        halves.push((b.w * (1 - k * 0.6) * (0.8 + 0.2 * Math.sin(k * 14 + t * 2 + b.ph))) / 2);
+      }
+      ctx.fillStyle = p.main;
+      ctx.beginPath();
+      mid.forEach(([x, y], i) => ctx.lineTo(x - halves[i], y));
+      for (let i = N; i >= 0; i--) ctx.lineTo(mid[i][0] + halves[i], mid[i][1]);
+      ctx.fill();
+      ctx.strokeStyle = p.light;
+      ctx.lineWidth = 3;
+      ctx.beginPath();
+      mid.forEach(([x, y]) => ctx.lineTo(x, y));
+      ctx.stroke();
+    }
+  } else if (p.kind === "grass") {
+    ctx.strokeStyle = p.main;
+    ctx.lineWidth = 5;
+    ctx.fillStyle = p.light;
+    for (const b of p.parts) {
+      const tipX = b.dx + b.lean * b.h + Math.sin(t * 1.4 + b.ph) * 6;
+      ctx.beginPath();
+      ctx.moveTo(b.dx, 0);
+      ctx.quadraticCurveTo(b.dx + b.lean * b.h * 0.3, -b.h * 0.55, tipX, -b.h);
+      ctx.stroke();
+      ctx.fillRect(tipX - 2.5, -b.h - 2.5, 5, 5);
+    }
+  } else if (p.kind === "coral") {
+    ctx.strokeStyle = p.main;
+    for (const [x1, y1, x2, y2, w] of p.parts) {
+      ctx.lineWidth = w;
+      ctx.beginPath();
+      ctx.moveTo(x1, y1);
+      ctx.lineTo(x2, y2);
+      ctx.stroke();
+    }
+    ctx.strokeStyle = p.light;
+    ctx.fillStyle = p.light;
+    for (const [x1, y1, x2, y2, w, tip] of p.parts) {
+      ctx.lineWidth = Math.max(3, w * 0.35);
+      ctx.beginPath();
+      ctx.moveTo(x1 - w * 0.2, y1);
+      ctx.lineTo(x2 - w * 0.2, y2);
+      ctx.stroke();
+      if (tip) { ctx.beginPath(); ctx.arc(x2, y2, w * 0.7, 0, Math.PI * 2); ctx.fill(); }
+    }
+  } else {
+    // anemone: a squat body and a crown of swaying tentacles with bright tips
+    ctx.fillStyle = p.main;
+    ctx.beginPath();
+    ctx.ellipse(0, -7, 18, 11, 0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.strokeStyle = p.main;
+    ctx.lineWidth = 5.5;
+    const tips: Point[] = [];
+    for (const b of p.parts) {
+      const ex = Math.sin(b.a) * b.len * 0.85 + Math.sin(t * 1.6 + b.ph) * 5, ey = -6 - Math.cos(b.a) * b.len;
+      ctx.beginPath();
+      ctx.moveTo(Math.sin(b.a) * 11, -8);
+      ctx.quadraticCurveTo(Math.sin(b.a) * b.len * 0.25, -6 - b.len * 0.6, ex, ey);
+      ctx.stroke();
+      tips.push([ex, ey]);
+    }
+    ctx.fillStyle = p.light;
+    for (const [x, y] of tips) { ctx.beginPath(); ctx.arc(x, y, 3.6, 0, Math.PI * 2); ctx.fill(); }
+  }
+  ctx.restore();
+};
+
+window.addEventListener("pointerdown", (e) => {
+  if (e.button !== 0 || targetOf(e).closest("a, button, .xp")) return;
+  const x = e.clientX;
+  if (onSkyBody(x, e.clientY)) {
+    nightTarget = nightTarget ? 0 : 1;
+    if (nightTarget) {
+      // dusk: a glass arpeggio falling into a warm, low chord
+      sound?.chime([1318.5, 1108.7, 880, 659.3, 554.4], { x, gain: 0.09, gap: 0.13, wet: 0.7, decay: 2.4 });
+      sound?.pad([220, 277.2, 329.6], { gain: 0.05 });
+    } else {
+      // dawn: rising and brighter
+      sound?.chime([659.3, 880, 1108.7, 1318.5, 1760], { x, gain: 0.08, gap: 0.09, wet: 0.55 });
+      sound?.pad([440, 554.4, 659.3], { gain: 0.035, attack: 0.6, hold: 0.4, release: 2, cutoff: 1800 });
+    }
+    return;
+  }
+  if (e.clientY + camera() > floorAt(x) - 6) { plantAt(x); return; }
+  if (e.clientY > waterline()) {
+    dropFood(x, e.clientY, false);
+    // the click's bubble cloud
+    sound?.play("bubbles", { x, gain: 0.35, rate: rand(0.9, 1.2), bus: "water" });
+    for (let i = 0; i < 3; i++) sound?.bubble({ x, f: rand(500, 1300), gain: 0.08, delay: rand(0.03, 0.3) });
+  } else {
+    // a pinch of flakes rustles out of the tub
+    sound?.grains({ x, n: 7, spread: 0.12, gain: 0.12 });
+    for (let i = 0; i < 3; i++) dropFood(x + rand(-6, 6), e.clientY, true, rand(-50, 50), rand(-160, -40));
+    // now and then a fish leaps to snap one out of the air
+    if (Math.random() < 0.25) leapFor(pellets[pellets.length - 1]);
+  }
+});
+let lastFishFrame = seaNow(), swishAt = 0;
+
+// (x, y) is the sprite centre; the wiggle pivots a little ahead of it, like a tail beat.
+const drawSprite = (ctx: CanvasRenderingContext2D, img: HTMLImageElement, x: number, y: number, w: number, flip: number, pitch: number, wiggle: number, alpha: number) => {
+  if (!img.naturalWidth) return;
+  const h = (w * img.naturalHeight) / img.naturalWidth;
+  ctx.save();
+  ctx.globalAlpha = alpha;
+  ctx.translate(x, y);
+  ctx.scale(flip, 1);
+  ctx.rotate(pitch);
+  ctx.translate(w * 0.1, 0);
+  ctx.rotate(wiggle);
+  ctx.drawImage(img, -w * 0.6, -h / 2, w, h);
+  ctx.restore();
+};
+
+// (size ~0.5 for something breaking the surface, ~1 for a fish diving back in)
+const splash = (x: number, y: number, size: number) => {
+  glass!.ripple(x, y + 6, 0.6 + size * 0.9);
+  sound?.play(size > 0.7 ? "splash-in" : "splash-out", { x, gain: Math.min(0.7, 0.2 + 0.4 * size), rate: rand(0.92, 1.08) * (1.25 - 0.3 * Math.min(1, size)), bus: "air", gap: 40 });
+  const t0 = seaNow();
+  for (let i = Math.round(5 + size * 9); i > 0; i--) {
+    const vy = -rand(70, 110 + size * 150);
+    drops.push({ x, y, t0, vx: rand(-1, 1) * (50 + size * 90), vy, r: rand(1.5, 3.5), T: (2 * -vy) / GRAVITY + 0.08 });
+  }
+};
+
+// bioluminescence: a soft glow behind a fish at night
+const fishGlow = (ctx: CanvasRenderingContext2D, x: number, y: number, w: number) => {
+  if (night <= 0.05) return;
+  const glow = ctx.createRadialGradient(x, y, 0, x, y, w * 0.9);
+  glow.addColorStop(0, `rgb(120 255 230 / ${(0.45 * smooth(0.3, 0.85, night)).toFixed(3)})`);
+  glow.addColorStop(1, "rgb(120 255 230 / 0)");
+  ctx.fillStyle = glow;
+  ctx.fillRect(x - w, y - w, w * 2, w * 2);
+};
+
+// ---------- leaps ----------
+// Any fish can leap. A fish picked to leap first swims up toward the surface (its steering aims there while
+// a leap is queued) and takes off once within TAKEOFF px, giving up after 5 s. The leap is a parabola (in
+// world px) from the depth d0 it takes off at, up to H above the surface and back down to d0, over T ms,
+// moving D px along dir; the sprite pitches along the arc. Crossing the surface splashes, and a flake in
+// the air on the way gets snapped up. Returns whether it drew the fish (false while it's still swimming up,
+// and once the leap is over and normal swimming takes back over).
+const TAKEOFF = 100, LEAP_G = 750; // px below the surface; px/s² for timing
+const surfaceDepth = (f: Fish) => f.y - innerHeight * 0.86;
+const onScreen = (f: Fish): f is PlacedFish => f.x !== null && f.x > 0 && f.x < innerWidth;
+const canLeap = (f: Fish): f is PlacedFish => onScreen(f) && !f.leap && surfaceDepth(f) < 420;
+const nearSurface = (f: Fish): f is PlacedFish => onScreen(f) && !f.leap && surfaceDepth(f) < 170;
+const leapStep = (ctx: CanvasRenderingContext2D, f: Fish, now: number, t: number, V: number, cam: number) => {
+  const L = f.leap!, S = V * 0.86;
+  if (L.x0 === undefined) {
+    if (now - L.start > 5000) { f.leap = null; return false; } // never made it up
+    if (f.y - S > TAKEOFF && !L.T) return false; // still swimming up (an aimed leap goes from where it is)
+    // the arc's clock starts at take-off, not when the leap was queued (else a fish that had to swim up
+    // first would jump straight to the middle of its arc)
+    L.start = now;
+    L.x0 = f.x!;
+    L.d0 = f.y - S; // swimming fish stay below the surface (ceil), so this is > 0
+    L.T ??= 2000 * Math.sqrt((2 * (L.H + L.d0)) / LEAP_G);
+  }
+  // (all three were fixed at take-off)
+  const x0 = L.x0, d0 = L.d0!, T = L.T!;
+  const s = (now - L.start) / T, k = L.H + d0, secs = T / 1000;
+  if (s >= 1) {
+    // back in: hand over to swimming at the arc's end speed (the dive softened by the water)
+    f.x = x0 + L.dir * L.D;
+    f.y = S + d0;
+    f.vx = (L.dir * L.D) / secs;
+    f.vy = (0.5 * 4 * k) / secs;
+    f.leap = null;
+    return false;
+  }
+  f.x = x0 + L.dir * L.D * s;
+  f.y = S + d0 - 4 * k * s * (1 - s);
+  f.face = L.dir;
+  const above = f.y < S;
+  // bigger fish, bigger splash
+  if (above !== L.above) { splash(f.x, S - cam, (above ? 0.45 : 1) * (f.w / 44)); L.above = above; }
+  for (let i = pellets.length - 1; i >= 0; i--) {
+    const p = pellets[i];
+    if (p.air && Math.hypot(p.x - f.x, p.y - f.y) < f.w * 0.6) {
+      pellets.splice(i, 1);
+      crumbs(p.x, p.y, p.color, 5);
+      sound?.play("pop", { x: f.x, gain: 0.3, rate: rand(1.4, 1.7), bus: "air" });
+    }
+  }
+  fishGlow(ctx, f.x, f.y - cam, f.w);
+  drawSprite(ctx, f.img, f.x, f.y - cam, f.w, L.dir, Math.atan2(-4 * k * (1 - 2 * s), L.D), Math.sin((t * Math.PI) / 0.22) * WIGGLE, f.alpha ?? 1);
+  return true;
+};
+// Aims a leap so its peak meets a tossed flake: follows the flake's fall to where it's low enough to
+// reach, picks the fish near the surface closest below that point, and times the arc to peak there.
+const leapFor = (p: Pellet) => {
+  if (!glass || reduced || seaFrozenAt !== null) return;
+  const S = innerHeight * 0.86;
+  for (let tau = 0.45; tau < 3; tau += 0.02) {
+    const ay = p.y + p.vy * tau + 0.5 * GRAVITY * tau * tau, H = S - ay;
+    if (H > 220) continue; // still too high
+    if (H < 40) return; // too low by the time a fish could get there
+    const ax = p.x + p.vx * tau;
+    let fish: PlacedFish | null = null, near = 300;
+    for (const f of SCHOOL) if (nearSurface(f) && Math.abs(f.x - ax) < near) { near = Math.abs(f.x - ax); fish = f; }
+    if (fish) fish.leap = { dir: Math.sign(ax - fish.x) || fish.face, D: Math.max(30, 2 * near), H, T: 2000 * tau, start: seaNow(), above: false };
+    return;
+  }
+};
+
+const drawFish = (ctx: CanvasRenderingContext2D) => {
+  const now = seaNow(), t = now / 1000, dt = Math.min(0.05, (now - lastFishFrame) / 1000);
+  lastFishFrame = now;
+  const V = innerHeight, W = innerWidth, wl = waterline(), cam = camera();
+  const top = V * 0.86 + 70, bottom = V * 1.78, floor = V * 1.84;
+  drawWeather(ctx, now, dt, cam, V, W);
+
+  for (let i = pellets.length - 1; i >= 0; i--) {
+    const p = pellets[i];
+    if (p.air) {
+      // a flake tossed above the water falls in and settles into the slow sink
+      p.vy += GRAVITY * dt;
+      p.x += p.vx * dt;
+      p.y += p.vy * dt;
+      if (p.y >= V * 0.86) {
+        p.air = false;
+        p.born = now;
+        glass!.ripple(p.x, wl + 6, 0.5);
+        sound?.play("flake", { x: p.x, gain: 0.12, rate: rand(1.3, 2), bus: "air", gap: 35 });
+      }
+      continue;
+    }
+    p.y += 22 * dt;
+    p.x += Math.sin(t * 2 + p.ph) * 0.2;
+    if (p.y > floor || now - p.born > 15000) pellets.splice(i, 1);
+  }
+
+  // plants sit behind the fish. Within the room they regrow and only get the odd nibble; past it the fish
+  // graze the excess away, sooner, more often and in bigger bites the more excess there is.
+  const crowd = plants.length, excess = Math.max(0, crowd - PLANT_ROOM);
+  if (!excess) for (const p of plants) p.size = Math.min(1, p.size + REGROW * dt);
+  for (const p of plants) drawPlant(ctx, p, t, now, cam);
+  const grace = excess ? Math.max(3000, 12000 - excess * 1000) : 15000;
+  const grazeRate = excess ? 0.1 * (1 + excess / 3) : 0.02, bite = excess ? 0.25 * (1 + excess / 6) : 0.15;
+
+  for (const f of SCHOOL) {
+    // the path: a lane at the fish's depth that wraps around the screen (y in world px)
+    const ts = t * speedScale, span = W + f.w * 2, pathV = f.speed * speedScale;
+    const px = ((((ts * f.speed + f.phase * span) % span) + span) % span) - f.w / 2;
+    // (fish come up toward the surface in the rain, the shallow ones most)
+    const py = top + f.depth * (bottom - top) + Math.sin(ts * 0.8 + f.phase * 9) * 12 - weather.level * 60 * (1 - f.depth);
+    if (f.x === null) { f.x = px; f.y = py; f.vx = pathV; }
+    if (f.leap && now >= f.leap.start && leapStep(ctx, f, now, t, V, cam)) continue;
+    // aim for the copy of the wrapping path nearest the fish, so pulling it away never makes it jump
+    const tx = px + span * Math.round((f.x - px) / span);
+
+    // steering: swim toward the nearest pellet in reach, else a spring back onto the path (matching its
+    // speed); the pointer pushes fish away
+    let food: Pellet | null = null, best = FOOD_R;
+    for (const p of pellets) {
+      if (p.air) continue;
+      const d = Math.hypot(p.x - f.x, p.y - f.y);
+      if (d < best) { best = d; food = p; }
+    }
+    let ax: number, ay: number;
+    if (food) {
+      ax = 4 * (food.x - f.x) - 3 * f.vx;
+      ay = 4 * (food.y - f.y) - 3 * f.vy;
+    } else {
+      // grazing: a hungry fish swims over for a bite once a plant has been there a while. The excess are the
+      // newest plants (planting order, index >= PLANT_ROOM), so it goes for the newest of those; otherwise
+      // the nearest plant. (The live list, not `crowd`: an earlier fish may have finished one off this frame.)
+      if (f.plant && !plants.includes(f.plant)) f.plant = null;
+      if (!f.plant && plants.length && now > f.full && Math.random() < dt * grazeRate) {
+        if (plants.length > PLANT_ROOM) {
+          for (let i = plants.length - 1; i >= PLANT_ROOM; i--) {
+            if (now - plants[i].born > grace) { f.plant = plants[i]; break; }
+          }
+        } else {
+          let near = 700;
+          for (const p of plants) {
+            const d = Math.hypot(p.x - f.x, floorAt(p.x) - f.y);
+            if (now - p.born > grace && d < near) { near = d; f.plant = p; }
+          }
+        }
+      }
+      if (f.plant) {
+        const [gx, gy] = biteSpot(f.plant, now);
+        ax = 3 * (gx - f.x) - 2.6 * f.vx;
+        ay = 3 * (gy - f.y) - 2.6 * f.vy;
+      } else {
+        // a queued leap pulls the fish up toward the surface; otherwise it keeps to its lane
+        ax = 2.5 * (tx - f.x) + 2.2 * (pathV - f.vx);
+        ay = 2.5 * ((f.leap ? V * 0.86 + 60 : py) - f.y) - 2.2 * f.vy;
+      }
+    }
+    // personal space: fish ease apart instead of swimming through each other. The distance is measured on
+    // an ellipse (vertical gaps count 1.6x) since fish are long and flat, so neighbours mostly slip above
+    // or below one another.
+    for (const o of SCHOOL) {
+      if (o === f || o.x === null) continue;
+      const dx = f.x - o.x, dy = (f.y - o.y) * 1.6, d = Math.hypot(dx, dy), r = (f.w + o.w) * 0.55;
+      if (d < r && d > 0.01) {
+        const push = (900 * (1 - d / r)) / d;
+        ax += dx * push;
+        ay += dy * push;
+      }
+    }
+    if (pointer) {
+      const dx = f.x - pointer.x, dy = f.y - cam - pointer.y, d = Math.hypot(dx, dy);
+      if (d < FLEE_R && d > 0.1) {
+        const push = (1800 * (1 - d / FLEE_R)) / d;
+        ax += dx * push;
+        ay += dy * push;
+      }
+      // a fish darting off from the pointer swishes (once as it gets spooked, not all the while)
+      const spooked = d < FLEE_R * 0.55 && seaFrozenAt === null;
+      if (spooked && !f.spooked && now > swishAt) {
+        swishAt = now + 150;
+        sound?.swish({ x: f.x, gain: 0.07 * (f.w / 44) });
+      }
+      f.spooked = spooked;
+    }
+    f.vx += ax * dt;
+    f.vy += ay * dt;
+    const sp = Math.hypot(f.vx, f.vy);
+    if (sp > 420) { f.vx *= 420 / sp; f.vy *= 420 / sp; }
+    f.x += f.vx * dt;
+    f.y += f.vy * dt;
+    if (f.x > W + f.w) f.x -= span;
+    else if (f.x < -f.w) f.x += span;
+    // stay in the water (world waterline is V * .86)
+    const ceil = V * 0.86 + f.w * 0.5, sand = floorAt(f.x) - f.w * 0.35;
+    if (f.y < ceil) { f.y = ceil; f.vy = Math.max(f.vy, 0); }
+    if (f.y > sand) { f.y = sand; f.vy = Math.min(f.vy, 0); }
+
+    if (food && best < f.w * 0.4) {
+      pellets.splice(pellets.indexOf(food), 1);
+      glass!.burst(food.x, food.y - cam);
+      // a gulp: a low bubble and a little one after it
+      const loud = heard(food.y);
+      sound?.bubble({ x: food.x, f: rand(230, 300), gain: 0.2 * loud });
+      sound?.bubble({ x: food.x, f: rand(650, 900), gain: 0.07 * loud, delay: 0.05 });
+    }
+    if (!food && f.plant) {
+      const p = f.plant, [gx, gy] = biteSpot(p, now);
+      if (Math.hypot(gx - f.x, gy - f.y) < f.w * 0.6) {
+        // only excess plants (the newest) can be eaten away; the rest just get trimmed and regrow
+        p.size = plants.indexOf(p) >= PLANT_ROOM ? p.size - bite : Math.max(NIBBLE_FLOOR, p.size - bite);
+        crumbs(gx, gy, p.main, 4);
+        sound?.play("crunch", { x: gx, gain: 0.16 * heard(gy), rate: rand(1.2, 1.6), bus: "water" });
+        if (p.size <= 0) {
+          plants.splice(plants.indexOf(p), 1);
+          crumbs(gx, gy, p.light, 8);
+          sound?.play("pop", { x: gx, gain: 0.22 * heard(gy), rate: 0.6, bus: "water" });
+        }
+        f.plant = null;
+        f.full = now + rand(3000, 7000) / (1 + excess / 3);
+      }
+    }
+
+    // face the way it actually moves; pitch with its climb; beat the tail faster when darting
+    if (Math.abs(f.vx) > 12) f.face = Math.sign(f.vx);
+    const pitch = Math.max(-0.6, Math.min(0.6, Math.atan2(f.vy, Math.abs(f.vx) + 1)));
+    f.beat += (dt * Math.PI * (1 + Math.abs(sp - Math.abs(pathV)) / 120)) / f.wig;
+    fishGlow(ctx, f.x, f.y - cam, f.w);
+    drawSprite(ctx, f.img, f.x, f.y - cam, f.w, f.face, pitch, Math.sin(f.beat) * WIGGLE, f.alpha ?? 1);
+  }
+
+  // crumbs from bitten plants drift and fade
+  for (let i = bits.length - 1; i >= 0; i--) {
+    const b = bits[i], age = (now - b.t0) / 1000;
+    if (age > b.life) { bits.splice(i, 1); continue; }
+    ctx.globalAlpha = 1 - age / b.life;
+    ctx.fillStyle = b.color;
+    ctx.fillRect(b.x + b.vx * age - 1.5, b.y + b.vy * age - 10 * age * age - cam - 1.5, 3, 3);
+  }
+  ctx.globalAlpha = 1;
+
+  // a pale halo behind each pellet (a stroke would be thinner than a scene pixel) keeps dark and blue
+  // flakes readable against the water
+  ctx.fillStyle = "rgb(255 255 255 / .9)";
+  ctx.beginPath();
+  for (const p of pellets) {
+    ctx.moveTo(p.x + 5.5, p.y - cam);
+    ctx.arc(p.x, p.y - cam, 5.5, 0, Math.PI * 2);
+  }
+  ctx.fill();
+  for (const p of pellets) {
+    ctx.fillStyle = p.color;
+    ctx.beginPath();
+    ctx.arc(p.x, p.y - cam, 3.5, 0, Math.PI * 2);
+    ctx.fill();
+  }
+  ctx.fillStyle = "#e9fbff";
+  for (let i = drops.length - 1; i >= 0; i--) {
+    const d = drops[i], a = (now - d.t0) / 1000;
+    if (a >= d.T) { drops.splice(i, 1); continue; }
+    ctx.globalAlpha = Math.min(1, (d.T - a) / (d.T * 0.2));
+    ctx.beginPath();
+    ctx.arc(d.x + d.vx * a, d.y + d.vy * a + 0.5 * GRAVITY * a * a, d.r, 0, Math.PI * 2);
+    ctx.fill();
+  }
+  ctx.globalAlpha = 1;
+};
+
+const glass: AquaGlass | undefined = createAquaGlass({
+  canvas: document.querySelector<HTMLCanvasElement>("#gl")!,
+  scene,
+  uniforms: { u_progress: progress, u_night: nightLevel, u_rain: rainLevel, u_flash: flashLevel },
+  sprites: drawFish,
+  // 3 css px scene pixels, ordered-dithered to 8 levels per channel
+  dither: { size: 3, levels: 8 },
+  // ripples and bubble clouds live in the scene, which scrolls by camera() (shader: progress*V*.95)
+  camera,
+  // ripples only start below the waterline (shader WL = V*.86)
+  ripples: { active: (_x, y) => y > waterline() + 4 },
+  // above the water a click sprinkles fish food instead (see dropFood)
+  clickBubbles: (_x, y) => y > waterline(),
+});
+
+// Every few seconds, while the surface is on screen, a fish swimming near it leaps out the way it's
+// heading; close neighbours often follow right behind (like the orange trio).
+if (glass && !reduced) {
+  const leap = (): void => {
+    const wl = waterline();
+    if (!document.hidden && seaFrozenAt === null && wl > 80 && wl < innerHeight - 40) {
+      const ready = SCHOOL.filter(canLeap);
+      if (ready.length) {
+        const f = pick(ready), now = seaNow(), dir = f.face, D = rand(140, 260), H = rand(80, 160);
+        f.leap = { dir, D, H, start: now, above: false };
+        let k = 0;
+        for (const o of ready) {
+          if (o === f || k >= 2 || Math.hypot(o.x - f.x, o.y - f.y) > 110 || Math.random() > 0.7) continue;
+          k++;
+          o.leap = { dir, D, H: H - 14 * k, start: now + 180 * k, above: false };
+        }
+      }
+    }
+    setTimeout(leap, rand(2500, 6500));
+  };
+  setTimeout(leap, 1800);
+}
+
+// Closing windows: the red X shrinks a window into a bubble (carrying its icon) that sinks to the dock at the
+// bottom of the screen and becomes the button there; clicking it brings the window back where it was.
+{
+  const dock = document.createElement("nav");
+  dock.className = "dock";
+  dock.setAttribute("aria-label", "Closed windows");
+  document.body.append(dock);
+  const SPRING = "cubic-bezier(.2, 1.5, .35, 1)";
+
+  // A dock slot opens or closes by animating its width and margins, so the neighbours slide over.
+  const SLOT: Keyframe[] = [{ width: "0px", marginLeft: "0px", marginRight: "0px" }, { width: "44px", marginLeft: "5px", marginRight: "5px" }];
+  const SLIDE = { duration: 450, easing: "cubic-bezier(.3, 0, .2, 1)" };
+
+  // Sinks from (x, y) into `slot` (an invisible dock button holding its place): it sinks against water drag
+  // at its own pace, wanders on a few slow random sways, is steered toward the slot more and more as it nears
+  // the dock's height, and settles in on a soft spring, shrinking to dock size on the way. Everything keys off
+  // the distance to the slot (not how far it has come), so a bubble that starts below the dock or gets
+  // scrolled around still homes in instead of hovering beside it. It moves in the scene's
+  // world coordinates, so scrolling carries it along with the water, while the slot stays put on screen
+  // (re-read every frame, so the bubble also lands right while the dock shifts); far from the slot after a
+  // scroll, it sinks faster to catch up.
+  const sinkTo = (slot: HTMLElement, icon: string, x: number, y: number, done: () => void) => {
+    const el = document.createElement("i");
+    el.className = "float-bubble";
+    el.setAttribute("aria-hidden", "true");
+    el.innerHTML = `<span class="icon">${icon}</span>`;
+    el.style.transform = `translate(${x}px, ${y}px)`;
+    document.body.append(el);
+    el.animate([{ scale: 0 }, { scale: 1 }], { duration: 300, easing: SPRING });
+    const sink = rand(120, 170); // terminal sinking speed, px/s
+    const sways = Array.from({ length: 3 }, () => ({ a: rand(25, 60), f: rand(0.7, 2.4), p: rand(0, 6.3) }));
+    const t0 = seaNow();
+    let wy = y + camera(), vx = rand(-20, 20), vy = -30, last = t0, wasAir = y < waterline();
+    // once within reach the bubble rides with the slot on screen: a spring pulls its offset to 0, so
+    // scrolling can't knock it off the landing
+    let near: { ox: number; oy: number } | null = null;
+    const step = (): void => {
+      const now = seaNow(), dt = Math.min(0.05, (now - last) / 1000), t = (now - t0) / 1000, cam = camera();
+      last = now;
+      // the slot is on screen; in world coordinates it moves with the scroll
+      const r = slot.getBoundingClientRect(), tx = r.left + r.width / 2, sty = r.top + r.height / 2, ty = sty + cam;
+      let dist = Math.hypot(tx - x, ty - wy);
+      if (!near && dist <= 70) near = { ox: x - tx, oy: wy - ty };
+      if (near) {
+        vx += (-7 * near.ox - 4.5 * vx) * dt;
+        vy += (-7 * near.oy - 4.5 * vy) * dt;
+        near.ox += vx * dt;
+        near.oy += vy * dt;
+        x = tx + near.ox;
+        y = sty + near.oy;
+        wy = y + cam;
+        dist = Math.hypot(near.ox, near.oy);
+      } else {
+        let ax = 0;
+        // wander, fading out as it gets close
+        for (const s of sways) ax += s.a * Math.sin(t * s.f + s.p);
+        ax *= smooth(60, 250, dist);
+        // drag toward the sinking speed (rising if it's below the slot; faster when far behind after a scroll),
+        // easing off near the dock's height so a bubble still off to the side hovers there while it's steered in
+        const speed = sink + Math.max(0, dist - 400) * 0.6;
+        const ay = (Math.max(-speed, Math.min(speed, (ty - wy) * 2.5)) - vy) * 1.5;
+        // steer sideways harder the nearer it is to the dock's height
+        ax += (1 - smooth(60, 450, Math.abs(ty - wy))) * (2.5 * (tx - x) - 2 * vx);
+        vx += ax * dt;
+        vy += ay * dt;
+        x += vx * dt;
+        wy += vy * dt;
+        y = wy - cam;
+      }
+      const shrink = 1 - smooth(0, 350, dist); // to dock size over the last stretch
+      el.style.transform = `translate(${x.toFixed(1)}px, ${y.toFixed(1)}px) scale(${(1 - shrink * (1 - r.width / 64)).toFixed(3)})`;
+      if (wasAir && y > waterline()) {
+        wasAir = false;
+        if (glass) splash(x, waterline(), 0.5);
+      }
+      if ((near && dist < 3 && Math.hypot(vx, vy) < 30) || t > 12) {
+        el.remove();
+        done();
+        return;
+      }
+      requestAnimationFrame(step);
+    };
+    requestAnimationFrame(step);
+  };
+
+  // keyboard: the click came from Enter/Space (detail 0), so focus follows the window to the dock and back
+  const close = (win: HTMLElement, keyboard: boolean) => {
+    if (win.dataset.closed) return; // a second click during the shrink
+    win.dataset.closed = "1";
+    const title = win.querySelector(".xp-title .t")!.textContent, icon = win.querySelector(".xp-title .icon")!.textContent;
+    const r = win.getBoundingClientRect(), cx = r.left + r.width / 2, cy = r.top + r.height / 2;
+    // the window whisks shut and a bubble wobbles into being (rising fizz underwater, a soft bloop either way)
+    sound?.play("ui-minimize-001", { x: cx, gain: 0.25 });
+    if (!reduced) {
+      sound?.bubble({ x: cx, f: 260, gain: 0.22, bus: "ui", delay: 0.14, wet: 0.2 });
+      if (cy > waterline()) sound?.play("bubble-form", { x: cx, gain: 0.12, bus: "water", delay: 0.18 });
+    }
+    // script animations outrank the reveal animation, which otherwise holds opacity at 1
+    const shrink = win.animate([{ scale: 1, opacity: 1 }, { scale: 0.1, opacity: 0 }], { duration: reduced ? 0 : 320, easing: "cubic-bezier(.5, 0, .75, 0)", fill: "forwards" });
+    shrink.finished.then(() => { win.classList.add("closed"); shrink.cancel(); });
+
+    const btn = document.createElement("button");
+    btn.type = "button";
+    btn.title = title;
+    btn.setAttribute("aria-label", `Reopen ${title}`);
+    btn.innerHTML = `<span class="icon">${icon}</span>`;
+    dock.append(btn);
+    if (!reduced) btn.animate(SLOT, SLIDE);
+    const arrived = () => {
+      btn.classList.remove("arriving");
+      const b = btn.getBoundingClientRect();
+      sound?.play("drip", { x: b.left + b.width / 2, gain: 0.35, rate: 0.8 });
+      if (!reduced) btn.animate([{ scale: 0.8 }, { scale: 1 }], { duration: 300, easing: SPRING });
+      if (keyboard) btn.focus();
+    };
+    if (reduced) arrived();
+    else {
+      btn.classList.add("arriving");
+      sinkTo(btn, icon, cx, cy, arrived);
+    }
+    btn.addEventListener("click", (e) => {
+      btn.disabled = true;
+      // the bubble pops and the window springs back open
+      const b = btn.getBoundingClientRect();
+      sound?.play("pop", { x: b.left + b.width / 2, gain: 0.4 });
+      sound?.play("ui-maximize-001", { x: b.left + b.width / 2, gain: 0.22, delay: 0.04 });
+      if (reduced) btn.remove();
+      else {
+        // pop, then close the slot
+        btn.animate([{ scale: 1, opacity: 1 }, { scale: 1.3, opacity: 0 }], { duration: 160, fill: "forwards" });
+        btn.animate([...SLOT].reverse(), { ...SLIDE, delay: 120, fill: "forwards" }).finished.then(() => btn.remove());
+      }
+      delete win.dataset.closed;
+      win.classList.remove("closed");
+      win.animate([{ scale: 0.1, opacity: 0 }, { scale: 1, opacity: 1 }], { duration: reduced ? 0 : 420, easing: SPRING });
+      if (e.detail === 0) win.querySelector<HTMLElement>(".xp-close")!.focus();
+    });
+  };
+  for (const x of document.querySelectorAll<HTMLElement>(".xp-close")) x.addEventListener("click", (e) => close(x.closest<HTMLElement>(".xp")!, e.detail === 0));
+}
+
+// The media player's pause button freezes the whole sea: the shader clock and ripples (glass), everything on
+// the sea clock, and all CSS animations; play picks up exactly where it stopped.
+{
+  const btn = document.querySelector<HTMLButtonElement>("[data-pause]")!, glyph = btn.querySelector(".icon")!;
+  btn.addEventListener("click", () => {
+    const freeze = seaFrozenAt === null;
+    if (seaFrozenAt === null) seaFrozenAt = performance.now();
+    else {
+      seaLost += performance.now() - seaFrozenAt;
+      seaFrozenAt = null;
+    }
+    glass?.freeze(freeze);
+    // a switch, and the ambience tape-stops (or spins back up)
+    sound?.play("ui-switch-002", { gain: 0.3, rate: freeze ? 1 : 1.12 });
+    sound?.freeze(freeze);
+    document.documentElement.classList.toggle("sea-frozen", freeze);
+    glyph.textContent = freeze ? "play_arrow" : "pause";
+    btn.setAttribute("aria-pressed", String(freeze));
+    btn.setAttribute("aria-label", freeze ? "Play the sea" : "Pause the sea");
+  });
+}
+
+// The media player's speaker button (or M) turns the sound on and off, and hovering it slides out a volume
+// slider; both are remembered. Moving the slider while muted turns the sound back on.
+{
+  const btn = document.querySelector<HTMLButtonElement>("[data-sound]")!, slider = document.querySelector<HTMLInputElement>("[data-volume]")!;
+  if (!sound) btn.closest<HTMLElement>(".vol")!.hidden = true;
+  else {
+    const show = () => {
+      const on = !sound.muted, l = sound.level;
+      btn.querySelector(".icon")!.textContent = !on ? "volume_off" : l === 0 ? "volume_mute" : l < 0.5 ? "volume_down" : "volume_up";
+      btn.setAttribute("aria-pressed", String(on));
+      btn.title = on ? "Sound on (M)" : "Sound off (M)";
+      slider.value = String(Math.round(l * 100));
+      slider.style.setProperty("--v", `${slider.value}%`);
+      slider.setAttribute("aria-valuetext", `${slider.value}%`);
+    };
+    slider.addEventListener("input", () => {
+      sound.setLevel(Number(slider.value) / 100);
+      if (sound.muted && Number(slider.value) > 0) sound.setMuted(false);
+      show();
+    });
+    // let go: a drip at the new level
+    slider.addEventListener("change", () => sound.play("drip", { gain: 0.3 }));
+    const toggle = () => {
+      if (sound.muted) {
+        sound.setMuted(false);
+        sound.play("ui-toggle-001", { gain: 0.3 });
+      } else {
+        sound.play("ui-toggle-002", { gain: 0.3 });
+        sound.setMuted(true);
+      }
+      show();
+    };
+    show();
+    btn.addEventListener("click", toggle);
+    window.addEventListener("keydown", (e) => {
+      if (e.key.toLowerCase() === "m" && !e.repeat && !e.metaKey && !e.ctrlKey && !e.altKey) toggle();
+    });
+  }
+}
+
+// The mix follows the view: how far it has gone under the water (0 with the sky in view, 1 once the
+// surface has scrolled away) muffles the air and opens up the sea, and the beds crossfade with it, with
+// day and night, and with the weather (birds and crickets hush in the rain; light rain, then a downpour).
+// Underwater, the odd few bubbles drift up somewhere nearby.
+if (sound) {
+  let last = -1, lastNight = -1, lastRain = -1;
+  setInterval(() => {
+    const V = innerHeight, under = smooth(V * 0.8, V * 0.1, waterline()), n = night, R = weather.level;
+    if (under > 0.4 && seaFrozenAt === null && Math.random() < 0.03) {
+      const x = rand(0, innerWidth);
+      for (let i = 0; i < 3; i++) sound.bubble({ x: x + rand(-30, 30), f: rand(450, 1100), gain: 0.035, delay: i * rand(0.05, 0.15), wet: 0.3 });
+    }
+    if (Math.abs(under - last) < 0.003 && Math.abs(n - lastNight) < 0.003 && Math.abs(R - lastRain) < 0.003) return;
+    last = under; lastNight = n; lastRain = R;
+    sound.filter("air", 20000 * (600 / 20000) ** under);
+    sound.filter("water", 1400 * (20000 / 1400) ** under);
+    sound.send("water", 0.1 + 0.3 * under);
+    sound.bed("bed-under", 0.12 + 0.33 * under);
+    sound.bed("bed-day", 0.35 * (1 - n) * (1 - 0.6 * under) * (1 - smooth(0, 0.5, R)));
+    sound.bed("bed-night", 0.4 * n * (1 - 0.6 * under) * (1 - 0.8 * smooth(0, 0.5, R)));
+    sound.bed("bed-rain", 0.45 * smooth(0, 0.45, R) * (1 - 0.5 * under));
+    sound.bed("bed-storm", 0.5 * smooth(0.55, 1, R) * (1 - 0.5 * under));
+  }, 100);
+}

@@ -1,5 +1,10 @@
 import { DISCORD_USER_ID } from "../../shared/profile";
-import type { Activity, ActivityType, PresenceView } from "../../shared/types";
+import type {
+  Activity,
+  ActivityType,
+  DiscordStatus,
+  PresenceView,
+} from "../../shared/types";
 
 const CODING_ACTIVITY_NAME =
   /(?:code|visual studio|jetbrains|intellij|webstorm|pycharm|rider|zed)/i;
@@ -25,6 +30,13 @@ function getActivityType(type: number, name: string): ActivityType {
   if (type === 1 || type === 3) return "watching";
   if (CODING_ACTIVITY_NAME.test(name)) return "coding";
   return "playing";
+}
+
+const DISCORD_STATUSES: readonly DiscordStatus[] = ["online", "idle", "dnd", "offline"];
+
+function getStatus(input: UnknownRecord): DiscordStatus | undefined {
+  const status = getString(input, "discord_status");
+  return DISCORD_STATUSES.find((known) => known === status);
 }
 
 function getAvatarUrl(input: UnknownRecord): string | undefined {
@@ -82,7 +94,12 @@ export function mapLanyardPresence(
   if (avatarUrl === undefined) return undefined;
 
   const activity = getDiscordActivity(input.activities, now);
-  return activity === undefined ? { avatarUrl } : { avatarUrl, activity };
+  const status = getStatus(input);
+  return {
+    avatarUrl,
+    ...(status === undefined ? {} : { status }),
+    ...(activity === undefined ? {} : { activity }),
+  };
 }
 
 export function mapLanyardResponse(

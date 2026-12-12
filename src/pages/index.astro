@@ -1,15 +1,12 @@
 ---
-import ActivityCard from "../components/ActivityCard.astro";
-import IntroCard from "../components/IntroCard.astro";
-import ProjectsCard from "../components/ProjectsCard.astro";
-import SocialsCard from "../components/SocialsCard.astro";
-import PageLayout from "../layouts/PageLayout.astro";
-import { getAverageImageColorServer } from "../server/image-color";
+import "../aqua.css";
+import { CUSTOM_ICONS } from "../client/custom-icons";
 import { recordSiteView } from "../server/lanyard/views";
 import { getPresenceService } from "../server/presence";
 import { getActivityPresentation } from "../shared/activity-presentation";
 import { getDiscordComponentEmbed } from "../shared/discord-component-embed";
-import { getThemeBackgrounds } from "../shared/theme";
+import { MONKEYTYPE_PROFILE_URL, PROJECTS, SOCIAL_LINKS } from "../shared/profile";
+import { STATUS_LABELS, lcdTotal } from "../shared/presence-display";
 
 Astro.response.headers.set("Cache-Control", "no-store");
 
@@ -22,70 +19,235 @@ const [presence, siteViews] = await Promise.all([
       })
     : undefined,
 ]);
-const presentation = getActivityPresentation(presence);
-let themeColor = "#6750a4";
-
-try {
-  themeColor = await getAverageImageColorServer(presentation.avatarUrl);
-} catch (error) {
-  console.error("Could not derive server-rendered avatar theme color", error);
-}
-
-const themeBackgrounds = getThemeBackgrounds(themeColor);
+const view = getActivityPresentation(presence);
+const views = siteViews ?? 0n;
 
 const siteUrl = "https://logix.wtf/";
-const avatarUrl = new URL(presentation.avatarUrl);
+const title = "logix";
+const description = "my cool website";
+// the link preview: the hero at sunset (public/og.png)
+const previewImageUrl = new URL("/og.png", siteUrl).toString();
+const avatarUrl = new URL(view.avatarUrl);
 const avatarHash =
   avatarUrl.hostname === "cdn.discordapp.com"
     ? avatarUrl.pathname.match(/^\/avatars\/[^/]+\/([^/.]+)\.[^/]+$/)?.[1]
     : undefined;
-const previewImageUrl = new URL(
-  avatarHash === undefined
-    ? "/avatar.webp"
-    : `/avatar.webp?v=${encodeURIComponent(avatarHash)}`,
-  siteUrl,
-).toString();
 const discordComponentEmbed = getDiscordComponentEmbed({
-  themeColor,
-  previewImageUrl,
+  themeColor: "#1d7fe8",
+  previewImageUrl: new URL(
+    avatarHash === undefined ? "/avatar.webp" : `/avatar.webp?v=${encodeURIComponent(avatarHash)}`,
+    siteUrl,
+  ).toString(),
   siteUrl,
 });
 
-const bootstrapState = JSON.stringify({ presence });
+// project windows: an address bar showing the link, a bead per project, the GitHub mark on GitHub links
+const BEADS = ["", "green", "pink"];
+const projects = PROJECTS.map((project, i) => {
+  const url = new URL(project.href);
+  return {
+    ...project,
+    address: `${url.hostname}${url.pathname}`.replace(/\/$/, ""),
+    bead: BEADS[i % BEADS.length],
+    github: url.hostname === "github.com",
+  };
+});
 ---
 
-<PageLayout
-  title="logix"
-  description="my cool website"
-  image={previewImageUrl}
-  url={siteUrl}
-  discordComponentEmbed={discordComponentEmbed}
-  backgroundLight={themeBackgrounds.light}
-  backgroundDark={themeBackgrounds.dark}
->
-  <presence-controller data-state={bootstrapState}>
-    <m3e-theme
-      class="page-theme"
-      color={themeColor}
-      scheme="auto"
-      motion="expressive"
-    >
-      <main class="site-main">
-        <div class="card-grid">
-          <IntroCard presentation={presentation} />
-          <ActivityCard presentation={presentation} />
-          <ProjectsCard />
-          <SocialsCard />
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <title>{title}</title>
+    <meta name="description" content={description} />
+    <link rel="canonical" href={siteUrl} />
+    <link rel="icon" href="/favicon.ico" sizes="32x32" />
+    <link rel="icon" href="/favicon-32.png" type="image/png" />
+    <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
+    <meta name="theme-color" content="#1d7fe8" />
+    <meta property="og:type" content="website" />
+    <meta property="og:title" content={title} />
+    <meta property="og:description" content={description} />
+    <meta property="og:image" content={previewImageUrl} />
+    <meta property="og:image:width" content="1200" />
+    <meta property="og:image:height" content="630" />
+    <meta property="og:image:alt" content="logix.wtf: a Frutiger Aero sky at sunset over glossy hills and a bubbly sea" />
+    <meta property="og:url" content={siteUrl} />
+    <meta name="twitter:card" content="summary_large_image" />
+    <meta name="twitter:title" content={title} />
+    <meta name="twitter:description" content={description} />
+    <meta name="twitter:image" content={previewImageUrl} />
+    <script
+      id="discord:component-embed"
+      type="application/json"
+      is:inline
+      set:html={JSON.stringify(discordComponentEmbed)}
+    ></script>
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      href="https://fonts.googleapis.com/css2?family=Material+Symbols+Rounded:opsz,wght,FILL,GRAD@20..48,100..700,0..1,-50..200&display=block"
+      rel="stylesheet"
+    />
+  </head>
+  <body>
+    <canvas id="gl"></canvas>
+    <main class="desk">
+      <header class="hero">
+        <div class="hero-copy">
+          <p class="hello reveal">hi! i'm</p>
+          <h1 class="chrome reveal">
+            <span class="sr-only">logix.wtf</span><span class="chrome-stack" aria-hidden="true"
+              ><span class="chrome-word" data-word><span class="chrome-depth">logix.wtf</span><span class="chrome-text">logix.wtf</span></span
+              ><span class="ghost">logix.wtf</span><span class="ghost">logixism</span><span class="ghost">logix.lol</span><span class="ghost">logix</span></span
+            >
+          </h1>
+          <a class="aqua reveal" href={MONKEYTYPE_PROFILE_URL} target="_blank" rel="noreferrer"
+            ><span class="icon">verified</span><span>Certified professional keyboard user</span></a
+          >
         </div>
+        <div class="orb-wrap reveal">
+          <div class="ring"><i></i><i></i><i></i></div>
+          <div class="ring rev"><i></i><i></i><i></i></div>
+          <div class="orb">
+            <span class="porthole"
+              ><img data-avatar src={view.avatarUrl} alt="logix.wtf's avatar" /><i class="caustics" aria-hidden="true"></i></span
+            >
+            <span class="drops" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i><i></i></span>
+            <span
+              class="status"
+              data-status={presence.status}
+              role="img"
+              aria-label={presence.status && STATUS_LABELS[presence.status]}
+              title={presence.status && STATUS_LABELS[presence.status]}
+              hidden={presence.status === undefined}
+            ></span>
+          </div>
+        </div>
+      </header>
+
+      <section class="desktop" aria-label="Right now, projects and socials">
+        <article class="xp w-player reveal">
+          <div class="xp-title">
+            <span class="icon">play_circle</span><span class="t">Windows Media Player</span><button type="button" class="xp-close" aria-label="Close"></button>
+          </div>
+          <div class="wmp">
+            <div class="transport">
+              <span class="tbtn icon" aria-hidden="true">skip_previous</span>
+              <button type="button" class="tbtn big" data-pause aria-label="Pause the sea" aria-pressed="false"><span class="icon" aria-hidden="true">pause</span></button>
+              <span class="tbtn icon" aria-hidden="true">skip_next</span>
+              <span class="vol">
+                <button type="button" class="tbtn" data-sound aria-label="Sound" aria-pressed="true"><span class="icon" aria-hidden="true">volume_up</span></button>
+                <span class="vol-pop"><input type="range" min="0" max="100" step="1" value="100" data-volume aria-label="Volume" /></span>
+              </span>
+            </div>
+            <div class="lcd" data-presence={JSON.stringify(presence)}>
+              <img class="lcd-art" data-act-art alt="" src={view.imageUrl} hidden={view.imageUrl === undefined} />
+              <div class="lcd-text" data-active hidden={!view.active}>
+                <div class="lcd-label"><span class="icon" data-act-icon>{view.icon}</span><span data-act-label>{view.label}</span></div>
+                <div class="lcd-track" data-act-name>{view.name}</div>
+                <div class="lcd-artist" data-act-details>{view.details ?? ""}</div>
+                <div class="lcd-seek">
+                  <div class="seek" data-act-progress hidden={view.progressMode !== "determinate" || !view.showProgress}></div><span
+                    ><span data-act-elapsed>{view.elapsed}</span> <span data-act-total>{lcdTotal(view)}</span></span
+                  >
+                </div>
+              </div>
+              <div class="lcd-text" data-idle hidden={view.active}>
+                <div class="lcd-label"><span class="icon">stop</span>stopped</div>
+                <div class="lcd-track">taking a breather</div>
+                <div class="lcd-artist">not doing anything right now :p</div>
+              </div>
+              <a class="lcd-link" data-act-link href={view.href} hidden={view.href === undefined} target="_blank" rel="noreferrer" aria-label="Open what I'm doing right now"></a>
+            </div>
+          </div>
+        </article>
+
+        <article class="xp w-counter reveal">
+          <div class="xp-title">
+            <span class="icon">emoji_events</span><span class="t">logix.wtf</span><button type="button" class="xp-close" aria-label="Close"></button>
+          </div>
+          <div class="xp-body counter">
+            <span class="mb-icon" aria-hidden="true">i</span>
+            <p><b>Congratulations!</b>You are visitor number:</p>
+            <div class="odo" data-odo={views.toString()} aria-label={`${views.toLocaleString("en-US")} page views`}></div>
+            <button class="ok pill" type="button"><span>Count me again</span></button>
+          </div>
+        </article>
+
         {
-          !!siteViews ? (
-            <p class="site-views">
-              {siteViews.toLocaleString("en-US")}
-              {` page ${siteViews === 1n ? " view" : " views"}`}
-            </p>
-          ) : null
+          projects.map((project, i) => (
+            <article class={`xp w-proj p${i + 1} reveal`}>
+              <div class="xp-title">
+                <span class="icon">{project.icon}</span>
+                <span class="t">{project.label} - Microsoft Internet Explorer</span>
+                <button type="button" class="xp-close" aria-label="Close" />
+              </div>
+              <div class="xp-body">
+                <div class="xp-addr" aria-hidden="true">
+                  <span class="field"><span class="icon">lock</span>{project.address}</span>
+                  <span class="go-btn"><span class="icon">arrow_forward</span></span>
+                </div>
+                <a class="xp-page" href={project.href} target="_blank" rel="noreferrer">
+                  <span class={`bead ${project.bead}`}><span class="icon">{project.icon}</span></span>
+                  <span>
+                    <h3>{project.label}</h3>
+                    <p>{project.description}</p>
+                    <span class="pill"><span>Visit site</span><span class="icon">arrow_forward</span></span>
+                  </span>
+                  {project.github && (
+                    <span class="gh" data-brand>
+                      <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d={CUSTOM_ICONS.github} /></svg>
+                    </span>
+                  )}
+                </a>
+              </div>
+            </article>
+          ))
         }
-      </main>
-    </m3e-theme>
-  </presence-controller>
-</PageLayout>
+
+        <article class="xp msn w-msn reveal">
+          <div class="xp-title">
+            <span class="icon">group</span><span class="t">MSN Messenger</span><button type="button" class="xp-close" aria-label="Close"></button>
+          </div>
+          <div class="xp-body">
+            <div class="msn-me">
+              <img class="msn-pic" data-avatar src={view.avatarUrl} alt="" />
+              <span
+                ><b>logix <small data-status-label hidden={presence.status === undefined}>({presence.status && STATUS_LABELS[presence.status]})</small></b><i
+                  >add me ^-^</i
+                ></span
+              >
+            </div>
+            <div class="msn-group"><span class="icon">arrow_drop_down</span>Online ({SOCIAL_LINKS.length})</div>
+            <div class="msn-list">
+              {
+                SOCIAL_LINKS.map((social) => (
+                  <a class="buddy" href={social.href} target="_blank" rel="noreferrer">
+                    <span class="dot" />
+                    <span class={`tile ${social.icon}`}>
+                      <span data-brand>
+                        <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d={CUSTOM_ICONS[social.icon]} /></svg>
+                      </span>
+                    </span>
+                    <span>
+                      <b>{social.label}</b>
+                      <small>@{social.handle}</small>
+                    </span>
+                    <span class="go">open »</span>
+                  </a>
+                ))
+              }
+            </div>
+          </div>
+        </article>
+      </section>
+    </main>
+
+    <script>
+      import "../client/aqua/page";
+      import "../client/aqua/presence";
+    </script>
+  </body>
+</html>

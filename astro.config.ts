@@ -28,12 +28,15 @@ export default defineConfig({
   markdown: { syntaxHighlight: false },
   security: {
     checkOrigin: true,
+    // Coolify's proxy talks to the app over http; trusting its X-Forwarded-Host / -Proto for the public domain
+    // makes Astro.url https://logix.wtf, so same-site POSTs (the visitor counter) pass checkOrigin.
+    allowedDomains: [{ hostname: "logix.wtf", protocol: "https" }],
     csp: {
       directives: [
         "default-src 'none'",
         "connect-src 'self'",
         "worker-src 'self'",
-        "font-src https://fonts.gstatic.com",
+        "font-src 'self' https://fonts.gstatic.com",
         "img-src 'self' data: https://api.lanyard.rest https://cdn.discordapp.com https://lastfm.freetls.fastly.net https://lastfm-img.freetls.fastly.net https://images.igdb.com",
         "base-uri 'none'",
         "form-action 'none'",
