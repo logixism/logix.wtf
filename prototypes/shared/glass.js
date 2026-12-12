@@ -1,20 +1,15 @@
-// Liquid-glass renderer: pass 1 draws a procedural scene into a mipmapped
-// low-res texture; pass 2 composites it to screen and renders every
-// [data-glass] element as a refracting, dispersive, frosted glass slab whose
-// SDFs merge like liquid when they get close.
-
-const MAXP = 24;
+// Pixel-art scene renderer: pass 1 draws a procedural scene (plus a script-drawn sprite layer) into a low-res
+// texture, ordered-dithered; pass 2 draws it crisp to the screen with a touch of film grain. Also runs a
+// pointer-driven ripple simulation and click-spawned bubble clouds the scene can read.
 
 const HELPERS = /* glsl */ `
 #define TAU 6.28318530718
 uniform vec2 u_res;
 uniform float u_time;
 uniform vec2 u_mouse;
-uniform float u_scroll;
 uniform vec4 u_burst[8]; // xy: where it started in scene (world) px, z: start time, w: on
 uniform float u_cam;     // px the scene has scrolled (see the camera option)
 
-float hash11(float p){ p=fract(p*.1031); p*=p+33.33; p*=p+p; return fract(p); }
 float hash21(vec2 p){ vec3 p3=fract(vec3(p.xyx)*.1031); p3+=dot(p3,p3.yzx+33.33); return fract((p3.x+p3.y)*p3.z); }
 vec2 hash22(vec2 p){ vec3 p3=fract(vec3(p.xyx)*vec3(.1031,.1030,.0973)); p3+=dot(p3,p3.yzx+33.33); return fract((p3.xx+p3.yz)*p3.zy); }
 float vnoise(vec2 p){ vec2 i=floor(p), f=fract(p); vec2 u=f*f*(3.-2.*f);
@@ -134,158 +129,27 @@ void main(){
 }
 `;
 
+// Scene pixels drawn nearest-neighbour, plus a faint per-frame grain.
 const COMP_FS = /* glsl */ `#version 300 es
 precision highp float;
-#define MAXP ${MAXP}
 uniform sampler2D u_scene;
-uniform vec2 u_res;
-uniform vec2 u_span;   // css size the scene texture covers (>= u_res when cells overhang)
-uniform float u_crisp; // 1 = draw scene pixels nearest-neighbour
-uniform vec2 u_px;
+uniform vec2 u_span;  // css size the scene texture covers (>= the screen when cells overhang)
+uniform vec2 u_px;    // canvas size in device px
 uniform float u_dpr;
 uniform float u_time;
-uniform vec2 u_mouse;
-uniform vec4 u_rect[MAXP];
-uniform vec4 u_a[MAXP]; // radius, bevel, frostLod, layer
-uniform vec4 u_b[MAXP]; // tintAmt, glossStyle, hover, press
-uniform int u_count;
-uniform vec3 u_tint;
-uniform vec3 u_tint2;
-uniform vec3 u_rimCol;
-uniform vec3 u_edgeCol;
-uniform vec3 u_shadowCol;
-uniform float u_refract, u_disp, u_rim, u_spec, u_gloss, u_iri, u_shadow, u_shadowBlur, u_shadowOff, u_merge, u_bright, u_mouseLight;
 out vec4 o;
 
 float hash21(vec2 p){ vec3 p3=fract(vec3(p.xyx)*.1031); p3+=dot(p3,p3.yzx+33.33); return fract((p3.x+p3.y)*p3.z); }
-float sdRR(vec2 p, vec2 b, float r){ vec2 q=abs(p)-b+r; return length(max(q,0.))+min(max(q.x,q.y),0.)-r; }
-float smin(float a, float b, float k){ float h=max(k-abs(a-b),0.)/k; return min(a,b)-h*h*k*.25; }
-
-vec3 S(vec2 p, float lod){ return textureLod(u_scene, vec2(p.x/u_span.x, 1.-p.y/u_span.y), lod).rgb; }
-vec3 base(vec2 p){
-  if(u_crisp < .5) return S(p, 0.);
-  ivec2 sz = textureSize(u_scene, 0);
-  ivec2 t = ivec2(floor(vec2(p.x/u_span.x, 1.-p.y/u_span.y)*vec2(sz)));
-  return texelFetch(u_scene, clamp(t, ivec2(0), sz-1), 0).rgb;
-}
-vec3 frost(vec2 p, float lod){
-  float s = exp2(lod)*.9;
-  return (S(p+vec2(s,s*.4),lod)+S(p+vec2(-s*.4,s),lod)+S(p+vec2(-s,-s*.4),lod)+S(p+vec2(s*.4,-s),lod))*.25;
-}
-
-float panelD(int i, vec2 p){
-  vec4 R = u_rect[i];
-  float grow = u_b[i].z*2.5 - u_b[i].w*2.5;
-  vec2 hs = R.zw*.5 + grow;
-  float r = min(u_a[i].x + grow, min(hs.x, hs.y));
-  return sdRR(p-(R.xy+R.zw*.5), hs, r);
-}
-float fieldL(vec2 p, float L){
-  float d = 1e5;
-  for(int i=0;i<MAXP;i++){
-    if(i>=u_count) break;
-    if(abs(u_a[i].w-L) > .5) continue;
-    d = smin(d, panelD(i,p), u_merge);
-  }
-  return d;
-}
-
-vec3 layer(vec3 under, vec2 p, float L){
-  float d=1e5, bd=1e5, ws=0.; vec4 A=vec4(0), B=vec4(0); int best=-1;
-  for(int i=0;i<MAXP;i++){
-    if(i>=u_count) break;
-    if(abs(u_a[i].w-L) > .5) continue;
-    float di = panelD(i,p);
-    d = smin(d, di, u_merge);
-    float w = exp(-clamp(di,-24.,80.)*.25);
-    ws += w; A += u_a[i]*w; B += u_b[i]*w;
-    if(di < bd){ bd = di; best = i; }
-  }
-  if(best < 0) return under;
-  A /= ws; B /= ws;
-
-  if(d > -2. && u_shadow > 0.){
-    float ds = fieldL(p-vec2(0., u_shadowOff), L);
-    float sh = exp(-max(ds,0.)/u_shadowBlur) * smoothstep(-2., 3., d);
-    under = mix(under, u_shadowCol, u_shadow*sh*(L>.5?.5:1.));
-  }
-  float aa = .5/u_dpr + .35;
-  float m = smoothstep(aa, -aa, d);
-  if(m <= 0.) return under;
-
-  float gx = fieldL(p+vec2(1,0),L)-d, gy = fieldL(p+vec2(0,1),L)-d;
-  vec2 g = normalize(vec2(gx,gy)+1e-5);
-  float bev = max(A.y, 1.);
-  float t = clamp(-d/bev, 0., 1.);
-  float z = sqrt(max(1.-(1.-t)*(1.-t), 0.));
-  vec3 n = normalize(vec3(g*(1.-t), z+1e-3));
-
-  vec2 off = -g*(1.-z)*u_refract*bev;
-  float lod = A.z;
-  vec3 refr;
-  refr.r = frost(p+off*(1.+u_disp), lod).r;
-  refr.g = frost(p+off, lod).g;
-  refr.b = frost(p+off*(1.-u_disp), lod).b;
-  vec3 base = L > .5 ? mix(under, refr, .4) : refr;
-
-  vec3 c = mix(base, u_tint, B.x) * u_bright * (1.+B.z*.07);
-
-  vec3 Ld = normalize(vec3(-.45,-.8,.6));
-  float diff = max(dot(n, Ld), 0.);
-  float rimF = pow(1.-z, 2.5);
-  float spec = pow(max(dot(n, normalize(Ld+vec3(0,0,1))),0.), 70.);
-  vec2 md = u_mouse - p;
-  float specP = pow(max(dot(n, normalize(normalize(vec3(md/380., .7))+vec3(0,0,1))),0.), 80.) * exp(-length(md)/420.) * u_mouseLight * smoothstep(.995, .5, z);
-
-  vec3 rimCol = u_rimCol;
-  if(u_iri > 0.){
-    float ang = atan(g.y, g.x)/TAU_C;
-    vec3 ir = .5+.5*cos(6.28318*(ang + u_time*.04 + p.y*.0008 + vec3(0.,.33,.67)));
-    rimCol = mix(rimCol, ir*1.3, u_iri);
-  }
-  c += rimCol * rimF * u_rim * (.45 + diff*.9);
-  c += vec3(1.)*(spec*u_spec + specP);
-
-  float edge = smoothstep(-2.4, -.7, d) * (1.-smoothstep(-.7, .3, d));
-  float edgeLight = .25 + .75*max(dot(g, normalize(vec2(-.5,-.85))), 0.) + .35*max(dot(g, normalize(vec2(.5,.85))),0.);
-  c += u_edgeCol * edge * edgeLight;
-
-  vec4 R = u_rect[best];
-  float style = u_b[best].y;
-  float gloss = 0.;
-  vec2 lp = (p-R.xy)/R.zw;
-  if(style > 1.5){
-    vec2 c0 = R.xy + R.zw*vec2(.5,.27); vec2 e = R.zw*vec2(.34,.2);
-    float ed = length((p-c0)/e);
-    gloss = smoothstep(1., .55, ed) * mix(.85, .1, clamp((p.y-(c0.y-e.y))/(2.*e.y), 0., 1.));
-    c += u_tint2 * smoothstep(.5, 1., lp.y) * smoothstep(0., .6, z) * .55;
-  } else if(style > .5){
-    float hh = R.w*.5;
-    vec2 gc = R.xy + vec2(R.z*.5, 1.5 + (hh-1.5)*.5);
-    vec2 gh = vec2(R.z*.5-2.5, (hh-1.5)*.5);
-    float gd = sdRR(p-gc, gh, clamp(u_a[best].x-2.5, 0., gh.y));
-    gloss = smoothstep(.8, -.8, gd) * mix(.6, .1, clamp((p.y-R.y)/hh, 0., 1.));
-    c += u_tint2 * smoothstep(.55, 1., lp.y) * .25;
-  } else {
-    gloss = smoothstep(.42, 0., lp.y) * .1;
-    float s = (p.x-R.x) - (p.y-R.y)*.9 - mod(u_time*110., R.z*9. + 900.) + R.z*.5;
-    gloss += smoothstep(-40., 0., s)*smoothstep(18., 0., s)*.045;
-    float s2 = s - 38.;
-    gloss += smoothstep(-8., 0., s2)*smoothstep(6., 0., s2)*.035;
-  }
-  c = mix(c, vec3(1.), clamp(gloss*u_gloss, 0., 1.));
-  return mix(under, c, m);
-}
 
 void main(){
   vec2 p = vec2(gl_FragCoord.x, u_px.y-gl_FragCoord.y)/u_dpr;
-  vec3 col = base(p);
-  col = layer(col, p, 0.);
-  col = layer(col, p, 1.);
+  ivec2 sz = textureSize(u_scene, 0);
+  ivec2 t = ivec2(floor(vec2(p.x/u_span.x, 1.-p.y/u_span.y)*vec2(sz)));
+  vec3 col = texelFetch(u_scene, clamp(t, ivec2(0), sz-1), 0).rgb;
   col += (hash21(gl_FragCoord.xy + fract(u_time)*91.) - .5)/200.;
   o = vec4(col, 1.);
 }
-`.replace("TAU_C", "6.28318");
+`;
 
 // One step of the 2D wave equation; r = height now, g = height last step.
 // Drops are stamped along the pointer's path since the previous frame. With u_step 0 (frozen) the field only
@@ -317,32 +181,6 @@ void main(){
 
 const VS = `#version 300 es
 in vec2 a; void main(){ gl_Position = vec4(a,0.,1.); }`;
-
-const DEFAULT_KINDS = {
-  card: { bevel: 26, frost: 3.2, layer: 0, tint: 0.3, style: 0 },
-  chip: { bevel: "half", frost: 2.2, layer: 1, tint: 0.2, style: 1 },
-  orb: { bevel: "half", frost: 1.2, layer: 0, tint: 0.12, style: 2 },
-};
-
-const DEFAULT_LOOK = {
-  tint: [0.94, 0.98, 1.0],
-  tint2: [0.6, 0.95, 1.0],
-  rimCol: [1, 1, 1],
-  edgeCol: [0.9, 0.97, 1.0],
-  shadowCol: [0.0, 0.18, 0.3],
-  refract: 0.55,
-  disp: 0.22,
-  rim: 0.6,
-  spec: 0.7,
-  gloss: 1,
-  iri: 0,
-  shadow: 0.2,
-  shadowBlur: 18,
-  shadowOff: 10,
-  merge: 14,
-  bright: 1.04,
-  mouseLight: 0.6,
-};
 
 function compile(gl, type, src) {
   const s = gl.createShader(type);
@@ -376,26 +214,17 @@ function program(gl, fs) {
 // on screen).
 // `ripples` enables a pointer-driven wave simulation the scene reads via rippleGrad(p):
 // { active?: (x, y) => bool }.
-// `dither` turns the low-res scene into deliberate pixel art: { size: css px per scene pixel (snapped to whole
-// device px), levels: colours per channel }. Scene pixels are drawn crisp and ordered-dithered; glass still
-// frosts the scene smoothly. It replaces sceneScale.
+// `dither` makes the scene pixel art: { size: css px per scene pixel (snapped to whole device px), levels:
+// colours per channel }. Scene pixels are drawn crisp and ordered-dithered.
 // `sprites(ctx)` draws over the scene every frame, before dithering, into a 2D canvas at scene resolution
 // whose transform maps css px (so sprites pixelate and dither with the scene).
 // `clickBubbles(x, y)` decides whether a click there releases bubbles (default: everywhere).
 // Returns { ripple(x, y, strength?), burst(x, y), freeze(on) }: kick the ripple field (a no-op without
 // ripples), release a cloud of rising bubbles as a click does, or stop / restart the scene's clock and ripples
 // (a frozen scene still scrolls); returns undefined without WebGL2.
-export function createAquaGlass({ canvas, scene, look = {}, kinds = {}, sceneScale = 0.5, uniforms = {}, camera = () => 0, ripples = null, dither = null, sprites = null, clickBubbles = null }) {
+export function createAquaGlass({ canvas, scene, dither, uniforms = {}, camera = () => 0, ripples = null, sprites = null, clickBubbles = null }) {
   const gl = canvas.getContext("webgl2", { antialias: false, alpha: false, powerPreference: "high-performance" });
-  if (!gl) {
-    document.documentElement.classList.add("no-webgl");
-    return;
-  }
-  document.documentElement.classList.add("webgl");
-  const L = { ...DEFAULT_LOOK, ...look };
-  const K = Object.fromEntries(
-    Object.entries({ ...DEFAULT_KINDS, ...kinds }).map(([k, v]) => [k, { ...DEFAULT_KINDS[k], ...v }]),
-  );
+  if (!gl) return;
 
   const sceneProg = program(gl, SCENE_FS(scene));
   const compProg = program(gl, COMP_FS);
@@ -436,16 +265,9 @@ export function createAquaGlass({ canvas, scene, look = {}, kinds = {}, sceneSca
     if (w === W && h === H) return;
     W = canvas.width = w;
     H = canvas.height = h;
-    if (dither) {
-      cellX = cellY = Math.max(1, Math.round((dither.size ?? 3) * dpr)) / dpr;
-      sw = Math.max(2, Math.ceil(cssW / cellX));
-      sh = Math.max(2, Math.ceil(cssH / cellY));
-    } else {
-      sw = Math.max(2, Math.round(cssW * sceneScale));
-      sh = Math.max(2, Math.round(cssH * sceneScale));
-      cellX = cssW / sw;
-      cellY = cssH / sh;
-    }
+    cellX = cellY = Math.max(1, Math.round(dither.size * dpr)) / dpr;
+    sw = Math.max(2, Math.ceil(cssW / cellX));
+    sh = Math.max(2, Math.ceil(cssH / cellY));
     if (sprites) {
       spriteCanvas.width = sw;
       spriteCanvas.height = sh;
@@ -453,8 +275,8 @@ export function createAquaGlass({ canvas, scene, look = {}, kinds = {}, sceneSca
     }
     gl.bindTexture(gl.TEXTURE_2D, tex);
     gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, sw, sh, 0, gl.RGBA, gl.UNSIGNED_BYTE, null);
-    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR);
-    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.NEAREST);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.NEAREST);
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
     gl.bindFramebuffer(gl.FRAMEBUFFER, fbo);
@@ -474,21 +296,6 @@ export function createAquaGlass({ canvas, scene, look = {}, kinds = {}, sceneSca
       }
     }
   }
-
-  // Panels
-  let panels = [];
-  function collect() {
-    panels = [...document.querySelectorAll("[data-glass]")].slice(0, MAXP).map((el) => {
-      const kind = K[el.dataset.glass] ?? K.card;
-      return { el, kind, hover: 0, press: 0 };
-    });
-  }
-  collect();
-  new MutationObserver(collect).observe(document.body, { subtree: true, childList: true, attributes: true, attributeFilter: ["data-glass", "hidden"] });
-
-  const rects = new Float32Array(MAXP * 4);
-  const A = new Float32Array(MAXP * 4);
-  const B = new Float32Array(MAXP * 4);
 
   // Pointer + bursts
   let mx = -9999, my = -9999, tmx = -9999, tmy = -9999;
@@ -516,26 +323,6 @@ export function createAquaGlass({ canvas, scene, look = {}, kinds = {}, sceneSca
 
     mx += (tmx - mx) * Math.min(1, dt * 10);
     my += (tmy - my) * Math.min(1, dt * 10);
-
-    let count = 0;
-    for (const pn of panels) {
-      const r = pn.el.getBoundingClientRect();
-      if (r.width < 1 || r.height < 1 || r.bottom < -100 || r.top > cssH + 100) continue;
-      const hov = pn.el.matches(":hover") ? 1 : 0;
-      const prs = pn.el.matches(":active") ? 1 : 0;
-      pn.hover += (hov - pn.hover) * Math.min(1, dt * 12);
-      pn.press += (prs - pn.press) * Math.min(1, dt * 20);
-      const cs = getComputedStyle(pn.el);
-      const ds = pn.el.dataset;
-      const half = Math.min(r.width, r.height) / 2;
-      const radius = pn.el.dataset.glass === "orb" ? half : Math.min(parseFloat(cs.borderTopLeftRadius) || 0, half);
-      const bevelRaw = ds.glassBevel ? parseFloat(ds.glassBevel) : pn.kind.bevel;
-      const bevel = bevelRaw === "half" ? half : Math.min(bevelRaw, half);
-      rects.set([r.left, r.top, r.width, r.height], count * 4);
-      A.set([radius, bevel, ds.glassFrost ? parseFloat(ds.glassFrost) : pn.kind.frost, ds.glassLayer ? parseFloat(ds.glassLayer) : pn.kind.layer], count * 4);
-      B.set([ds.glassTint ? parseFloat(ds.glassTint) : pn.kind.tint, ds.glassStyle ? parseFloat(ds.glassStyle) : pn.kind.style, pn.hover, pn.press], count * 4);
-      if (++count >= MAXP) break;
-    }
 
     // Ripple pass: drops follow the raw pointer; the field shifts with the scene camera.
     const cam = camera();
@@ -598,13 +385,12 @@ export function createAquaGlass({ canvas, scene, look = {}, kinds = {}, sceneSca
     const sl = sceneProg.loc;
     gl.uniform2f(sl.u_sceneRes, sw, sh);
     gl.uniform2f(sl.u_cell, cellX, cellY);
-    gl.uniform1f(sl.u_levels, dither ? (dither.levels ?? 6) : 0);
+    gl.uniform1f(sl.u_levels, dither.levels);
     gl.uniform1i(sl.u_sprites, 2);
     gl.uniform1f(sl.u_spritesOn, sprites ? 1 : 0);
     gl.uniform2f(sl.u_res, cssW, cssH);
     gl.uniform1f(sl.u_time, time);
     gl.uniform2f(sl.u_mouse, mx, my);
-    gl.uniform1f(sl.u_scroll, window.scrollY);
     gl.uniform4fv(sl.u_burst, burstData);
     gl.uniform1f(sl.u_cam, cam);
     for (const name in uniforms) gl.uniform1f(sl[name], uniforms[name]());
@@ -612,7 +398,6 @@ export function createAquaGlass({ canvas, scene, look = {}, kinds = {}, sceneSca
     gl.uniform1f(sl.u_rippleOn, rip ? 1 : 0);
     gl.drawArrays(gl.TRIANGLES, 0, 3);
     gl.bindTexture(gl.TEXTURE_2D, tex);
-    gl.generateMipmap(gl.TEXTURE_2D);
 
     // Composite pass
     gl.bindFramebuffer(gl.FRAMEBUFFER, null);
@@ -620,25 +405,10 @@ export function createAquaGlass({ canvas, scene, look = {}, kinds = {}, sceneSca
     gl.useProgram(compProg.p);
     const cl = compProg.loc;
     gl.uniform1i(cl.u_scene, 0);
-    gl.uniform2f(cl.u_res, cssW, cssH);
     gl.uniform2f(cl.u_span, sw * cellX, sh * cellY);
-    gl.uniform1f(cl.u_crisp, dither ? 1 : 0);
     gl.uniform2f(cl.u_px, W, H);
     gl.uniform1f(cl.u_dpr, W / cssW);
     gl.uniform1f(cl.u_time, time);
-    gl.uniform2f(cl.u_mouse, mx, my);
-    gl.uniform4fv(cl.u_rect, rects);
-    gl.uniform4fv(cl.u_a, A);
-    gl.uniform4fv(cl.u_b, B);
-    gl.uniform1i(cl.u_count, count);
-    gl.uniform3fv(cl.u_tint, L.tint);
-    gl.uniform3fv(cl.u_tint2, L.tint2);
-    gl.uniform3fv(cl.u_rimCol, L.rimCol);
-    gl.uniform3fv(cl.u_edgeCol, L.edgeCol);
-    gl.uniform3fv(cl.u_shadowCol, L.shadowCol);
-    for (const k of ["refract", "disp", "rim", "spec", "gloss", "iri", "shadow", "shadowBlur", "shadowOff", "merge", "bright", "mouseLight"]) {
-      gl.uniform1f(cl["u_" + k], L[k]);
-    }
     gl.drawArrays(gl.TRIANGLES, 0, 3);
     requestAnimationFrame(frame);
   }

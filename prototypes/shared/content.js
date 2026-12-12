@@ -1,31 +1,10 @@
-// Shared prototype behaviour: rotating name, mock/live activity, brand icons.
+// Page content: brand icons and the mock/live activity (?live for Lanyard, ?state=idle).
 import { BRAND } from "./icons.js";
 
 const params = new URLSearchParams(location.search);
 
 for (const el of document.querySelectorAll("[data-brand]")) {
   el.innerHTML = `<svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="${BRAND[el.dataset.brand]}"/></svg>`;
-}
-
-// Rotating name
-const names = ["logix.wtf", "logixism", "logix.lol", "logix"];
-const nameEl = document.querySelector("[data-name]");
-if (nameEl) {
-  let i = 0;
-  setInterval(async () => {
-    i = (i + 1) % names.length;
-    const out = nameEl.animate(
-      [{ opacity: 1, filter: "blur(0)", transform: "none" }, { opacity: 0, filter: "blur(6px)", transform: "translateY(-.3em) scale(.92)" }],
-      { duration: 200, easing: "cubic-bezier(.4,0,1,1)", fill: "forwards" },
-    );
-    await out.finished;
-    nameEl.textContent = names[i];
-    out.cancel();
-    nameEl.animate(
-      [{ opacity: 0, filter: "blur(6px)", transform: "translateY(.35em) scale(.92)" }, { opacity: 1, filter: "blur(0)", transform: "none" }],
-      { duration: 480, easing: "cubic-bezier(.16,1,.3,1)" },
-    );
-  }, 2800);
 }
 
 // Activity
