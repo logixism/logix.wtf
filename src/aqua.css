@@ -61,7 +61,8 @@ a, button, .counter .ok, .vol-pop input, html.over-sky, html.over-sand {
 }
 /* Rotating decorations (orbiting bubbles) must never widen the page. */
 html, body { overflow-x: clip; }
-::selection { background: #316ac5; color: #fff; }
+/* nothing on the page selects (clicks drop food, plant, drag windows; a selection would only get in the way) */
+html { -webkit-user-select: none; user-select: none; }
 
 /* grain over everything: subtle print texture */
 body::after {
@@ -457,7 +458,7 @@ html[data-activity="idle"] .lcd-link { display: none; }
 .xp-title {
   position: relative; display: flex; align-items: center; gap: 7px; height: 34px; margin: 0 -6px; padding: 0 8px 0 12px;
   border-radius: var(--r) var(--r) 0 0; color: #fff; font: bold 13px var(--title); text-shadow: 0 1px 2px rgb(0 40 120 / .8);
-  user-select: none; touch-action: none;
+  touch-action: none;
 }
 .xp-title::before {
   /* the full width of the bar from its top edge, 3px in at the sides, following the window's rounded corners */
