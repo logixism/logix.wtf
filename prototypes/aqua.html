@@ -886,11 +886,13 @@ const SCHOOL = [
   x: null, y: 0, vx: 0, vy: 0, face: Math.sign(f.speed), beat: f.phase * 20,
   // grazing: the plant it's heading for, and when it's hungry again (performance.now ms)
   plant: null, full: 0,
+  // a leap in progress or queued (see leapStep), else null
+  leap: null,
 }));
 const speedScale = reduced ? 0.2 : 1;
 const WIGGLE = reduced ? 0 : (4 * Math.PI) / 180; // tail swing, ±4°
 const GRAVITY = 900; // px/s², splash droplets
-const jumps = [], drops = [];
+const drops = [];
 
 // Interaction: fish scatter from the pointer, and clicking drops food that nearby fish swim over to eat.
 // In the water a click drops one pellet (plus the bubbles); above it, it sprinkles a pinch of flakes that
@@ -1065,7 +1067,11 @@ addEventListener("pointerdown", (e) => {
   if (onSkyBody(e.clientX, e.clientY)) { nightTarget = nightTarget ? 0 : 1; return; }
   if (e.clientY + camera() > floorAt(e.clientX) - 6) { plantAt(e.clientX); return; }
   if (e.clientY > waterline()) dropFood(e.clientX, e.clientY, false);
-  else for (let i = 0; i < 3; i++) dropFood(e.clientX + rand(-6, 6), e.clientY, true, rand(-50, 50), rand(-160, -40));
+  else {
+    for (let i = 0; i < 3; i++) dropFood(e.clientX + rand(-6, 6), e.clientY, true, rand(-50, 50), rand(-160, -40));
+    // now and then a fish leaps to snap one out of the air
+    if (Math.random() < 0.25) leapFor(pellets[pellets.length - 1]);
+  }
 });
 let lastFishFrame = seaNow();
 
@@ -1090,6 +1096,80 @@ const splash = (x, y, size) => {
   for (let i = Math.round(5 + size * 9); i > 0; i--) {
     const vy = -rand(70, 110 + size * 150);
     drops.push({ x, y, t0, vx: rand(-1, 1) * (50 + size * 90), vy, r: rand(1.5, 3.5), T: (2 * -vy) / GRAVITY + 0.08 });
+  }
+};
+
+// bioluminescence: a soft glow behind a fish at night
+const fishGlow = (ctx, x, y, w) => {
+  if (night <= 0.05) return;
+  const glow = ctx.createRadialGradient(x, y, 0, x, y, w * 0.9);
+  glow.addColorStop(0, `rgb(120 255 230 / ${(0.45 * smooth(0.3, 0.85, night)).toFixed(3)})`);
+  glow.addColorStop(1, "rgb(120 255 230 / 0)");
+  ctx.fillStyle = glow;
+  ctx.fillRect(x - w, y - w, w * 2, w * 2);
+};
+
+// ---------- leaps ----------
+// Any fish can leap. A fish picked to leap first swims up toward the surface (its steering aims there while
+// a leap is queued) and takes off once within TAKEOFF px, giving up after 5 s. The leap is a parabola (in
+// world px) from the depth d0 it takes off at, up to H above the surface and back down to d0, over T ms,
+// moving D px along dir; the sprite pitches along the arc. Crossing the surface splashes, and a flake in
+// the air on the way gets snapped up. Returns whether it drew the fish (false while it's still swimming up,
+// and once the leap is over and normal swimming takes back over).
+const TAKEOFF = 100, LEAP_G = 750; // px below the surface; px/s² for timing
+const surfaceDepth = (f) => f.y - innerHeight * 0.86;
+const onScreen = (f) => f.x !== null && f.x > 0 && f.x < innerWidth;
+const canLeap = (f) => onScreen(f) && !f.leap && surfaceDepth(f) < 420;
+const nearSurface = (f) => onScreen(f) && !f.leap && surfaceDepth(f) < 170;
+const leapStep = (ctx, f, now, t, V, cam) => {
+  const L = f.leap, S = V * 0.86;
+  if (L.x0 === undefined) {
+    if (now - L.start > 5000) { f.leap = null; return false; } // never made it up
+    if (f.y - S > TAKEOFF && !L.T) return false; // still swimming up (an aimed leap goes from where it is)
+    L.x0 = f.x;
+    L.d0 = Math.max(20, f.y - S);
+    L.T ??= 2000 * Math.sqrt((2 * (L.H + L.d0)) / LEAP_G);
+  }
+  const s = (now - L.start) / L.T, k = L.H + L.d0, secs = L.T / 1000;
+  if (s >= 1) {
+    // back in: hand over to swimming at the arc's end speed (the dive softened by the water)
+    f.x = L.x0 + L.dir * L.D;
+    f.y = S + L.d0;
+    f.vx = (L.dir * L.D) / secs;
+    f.vy = (0.5 * 4 * k) / secs;
+    f.leap = null;
+    return false;
+  }
+  f.x = L.x0 + L.dir * L.D * s;
+  f.y = S + L.d0 - 4 * k * s * (1 - s);
+  f.face = L.dir;
+  const above = f.y < S;
+  if (above !== L.above) { splash(f.x, S - cam, above ? 0.45 : 1); L.above = above; }
+  for (let i = pellets.length - 1; i >= 0; i--) {
+    const p = pellets[i];
+    if (p.air && Math.hypot(p.x - f.x, p.y - f.y) < f.w * 0.6) {
+      pellets.splice(i, 1);
+      crumbs(p.x, p.y, p.color, 5);
+    }
+  }
+  fishGlow(ctx, f.x, f.y - cam, f.w);
+  drawSprite(ctx, f.img, f.x, f.y - cam, f.w, L.dir, Math.atan2(-4 * k * (1 - 2 * s), L.D), Math.sin((t * Math.PI) / 0.22) * WIGGLE, f.alpha ?? 1);
+  return true;
+};
+// Aims a leap so its peak meets a tossed flake: follows the flake's fall to where it's low enough to
+// reach, picks the fish near the surface closest below that point, and times the arc to peak there.
+const leapFor = (p) => {
+  if (!glass || reduced || seaFrozenAt !== null) return;
+  const S = innerHeight * 0.86;
+  for (let tau = 0.45; tau < 3; tau += 0.02) {
+    const ay = p.y + p.vy * tau + 0.5 * GRAVITY * tau * tau, H = S - ay;
+    if (H > 220) continue; // still too high
+    if (H < 40) return; // too low by the time a fish could get there
+    const ax = p.x + p.vx * tau;
+    let fish = null, near = 300;
+    for (const f of SCHOOL) if (nearSurface(f) && Math.abs(f.x - ax) < near) { near = Math.abs(f.x - ax); fish = f; }
+    if (fish) fish.leap = { dir: Math.sign(ax - fish.x) || fish.face, D: Math.max(30, 2 * near), H, T: 2000 * tau, start: seaNow(), above: false };
+    return;
   }
 };
 
@@ -1132,6 +1212,7 @@ const drawFish = (ctx) => {
     const px = ((((ts * f.speed + f.phase * span) % span) + span) % span) - f.w / 2;
     const py = top + f.depth * (bottom - top) + Math.sin(ts * 0.8 + f.phase * 9) * 12;
     if (f.x === null) { f.x = px; f.y = py; f.vx = pathV; }
+    if (f.leap && now >= f.leap.start && leapStep(ctx, f, now, t, V, cam)) continue;
     // aim for the copy of the wrapping path nearest the fish, so pulling it away never makes it jump
     const tx = px + span * Math.round((f.x - px) / span);
 
@@ -1170,8 +1251,9 @@ const drawFish = (ctx) => {
         ax = 3 * (gx - f.x) - 2.6 * f.vx;
         ay = 3 * (gy - f.y) - 2.6 * f.vy;
       } else {
+        // a queued leap pulls the fish up toward the surface; otherwise it keeps to its lane
         ax = 2.5 * (tx - f.x) + 2.2 * (pathV - f.vx);
-        ay = 2.5 * (py - f.y) - 2.2 * f.vy;
+        ay = 2.5 * ((f.leap ? V * 0.86 + 60 : py) - f.y) - 2.2 * f.vy;
       }
     }
     // personal space: fish ease apart instead of swimming through each other. The distance is measured on
@@ -1230,14 +1312,7 @@ const drawFish = (ctx) => {
     if (Math.abs(f.vx) > 12) f.face = Math.sign(f.vx);
     const pitch = Math.max(-0.6, Math.min(0.6, Math.atan2(f.vy, Math.abs(f.vx) + 1)));
     f.beat += (dt * Math.PI * (1 + Math.abs(sp - Math.abs(pathV)) / 120)) / f.wig;
-    if (night > 0.05) {
-      // bioluminescence: a soft glow behind each fish at night
-      const glow = ctx.createRadialGradient(f.x, f.y - cam, 0, f.x, f.y - cam, f.w * 0.9);
-      glow.addColorStop(0, `rgb(120 255 230 / ${(0.45 * smooth(0.3, 0.85, night)).toFixed(3)})`);
-      glow.addColorStop(1, "rgb(120 255 230 / 0)");
-      ctx.fillStyle = glow;
-      ctx.fillRect(f.x - f.w, f.y - cam - f.w, f.w * 2, f.w * 2);
-    }
+    fishGlow(ctx, f.x, f.y - cam, f.w);
     drawSprite(ctx, f.img, f.x, f.y - cam, f.w, f.face, pitch, Math.sin(f.beat) * WIGGLE, f.alpha ?? 1);
   }
 
@@ -1266,19 +1341,6 @@ const drawFish = (ctx) => {
     ctx.arc(p.x, p.y - cam, 3.5, 0, Math.PI * 2);
     ctx.fill();
   }
-  // Leaps: a parabola in time (constant gravity), the sprite pitched along it; depth below the waterline
-  // is +d0 at both ends and -H (in the air) at the apex. Crossing the surface splashes.
-  for (let i = jumps.length - 1; i >= 0; i--) {
-    const j = jumps[i], s = (now - j.start) / j.T;
-    if (s < 0) continue;
-    if (s >= 1) { jumps.splice(i, 1); continue; }
-    const x = j.x0 + j.dir * j.D * s;
-    const rel = j.d0 - 4 * (j.H + j.d0) * s * (1 - s);
-    const above = rel < 0;
-    if (above !== j.above) { splash(x, wl, above ? 0.45 : 1); j.above = above; }
-    const pitch = Math.atan2(-4 * (j.H + j.d0) * (1 - 2 * s), j.D);
-    drawSprite(ctx, j.img, x, wl + rel, j.w, j.dir, pitch, Math.sin((t * Math.PI) / 0.22) * WIGGLE, Math.min(1, s / 0.12, (1 - s) / 0.15));
-  }
   ctx.fillStyle = "#e9fbff";
   for (let i = drops.length - 1; i >= 0; i--) {
     const d = drops[i], a = (now - d.t0) / 1000;
@@ -1306,22 +1368,22 @@ const glass = createAquaGlass({
   clickBubbles: (x, y) => y > waterline(),
 });
 
-// Leaping fish: every few seconds one fish (sometimes a little school) jumps out of the water while the
-// waterline is on screen.
+// Every few seconds, while the surface is on screen, a fish swimming near it leaps out the way it's
+// heading; close neighbours often follow right behind (like the orange trio).
 if (glass && !reduced) {
-  // bright sprites only: green and grey vanish against the hills
-  const LEAPERS = ["orange", "yellow", "red", "pink"];
   const leap = () => {
-    const W = innerWidth, wl = waterline();
+    const wl = waterline();
     if (!document.hidden && seaFrozenAt === null && wl > 80 && wl < innerHeight - 40) {
-      const dir = Math.random() < 0.5 ? 1 : -1;
-      const D = Math.min(rand(160, 300), W * 0.5), H = rand(90, 170), d0 = 55, T = rand(1300, 1600);
-      const x0 = dir > 0 ? rand(W * 0.05, W * 0.95 - D) : rand(W * 0.05 + D, W * 0.95);
-      const school = Math.random() < 0.3 ? 2 + ((Math.random() * 2) | 0) : 1;
-      const img = FISH[LEAPERS[(Math.random() * LEAPERS.length) | 0]];
-      const w = rand(50, 64);
-      for (let i = 0; i < school; i++) {
-        jumps.push({ img, w: w - i * 5, x0: x0 - dir * i * 34, dir, D, H: H - i * 14, d0, T, start: seaNow() + i * 180, above: false });
+      const ready = SCHOOL.filter(canLeap);
+      if (ready.length) {
+        const f = pick(ready), now = seaNow(), dir = f.face, D = rand(140, 260), H = rand(80, 160);
+        f.leap = { dir, D, H, start: now, above: false };
+        let k = 0;
+        for (const o of ready) {
+          if (o === f || k >= 2 || Math.hypot(o.x - f.x, o.y - f.y) > 110 || Math.random() > 0.7) continue;
+          k++;
+          o.leap = { dir, D, H: H - 14 * k, start: now + 180 * k, above: false };
+        }
       }
     }
     setTimeout(leap, rand(2500, 6500));
