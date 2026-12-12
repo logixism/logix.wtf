@@ -15,9 +15,10 @@
 //   shots: { name: variants }  -> files `${name}.mp3`, or `${name}-1.mp3`..`${name}-n.mp3` with n > 1
 //   beds:  { name: bus }       -> looping `${name}.mp3`, silent until given a level with bed()
 //
-// `volume` scales everything, and the listener's own level (setLevel, 0..1) scales that again. Returns null
-// without Web Audio. The mute choice and level persist in localStorage under `storeKey`.
-export function createSound({ base, shots, beds, volume = 1, storeKey = "sound" }) {
+// `volume` scales everything, and the listener's own level (setLevel, 0..1; `level` until they pick one)
+// scales that again. Returns null without Web Audio. The mute choice and level persist in localStorage under
+// `storeKey`.
+export function createSound({ base, shots, beds, volume = 1, level: startLevel = 1, storeKey = "sound" }) {
   const AC = window.AudioContext || window.webkitAudioContext;
   if (!AC || !window.OfflineAudioContext) return null;
 
@@ -45,7 +46,7 @@ export function createSound({ base, shots, beds, volume = 1, storeKey = "sound" 
   const buses = {};
   const bedState = Object.fromEntries(Object.entries(beds).map(([name, bus]) => [name, { bus, level: 0, buf: null, gain: null, srcs: new Set(), timer: 0 }]));
   let muted = localStorage.getItem(storeKey) === "off", frozen = false;
-  let level = Math.min(1, Math.max(0, Number(localStorage.getItem(`${storeKey}-level`) ?? 1)));
+  let level = Math.min(1, Math.max(0, Number(localStorage.getItem(`${storeKey}-level`) ?? startLevel)));
   // the master gain for the current level: squared, so the slider feels even to the ear
   const gainFor = () => volume * level * level;
   // a fresh context may still be starting; sounds scheduled meanwhile play as soon as it runs
