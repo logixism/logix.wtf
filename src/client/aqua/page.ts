@@ -1130,6 +1130,118 @@ const drawVisitors = (ctx: CanvasRenderingContext2D, cam: number, V: number, W: 
   }
 };
 
+// ---------- rare visitors ----------
+// Every minute or two of sea time, when enough of the sea is in view, something passes through, one at a
+// time: a whale's shadow gliding by in the deep, a sea turtle paddling across (the fish make way), or a
+// school of thirty tiny fish sweeping past together, scattering around the pointer. ?visitor=whale (turtle,
+// school) sends one right away. The turtle and whale are from Haiyoooo's Ocean animals
+// (/assets/visitors/CREDITS.md); the whale is only ever its silhouette.
+type GuestKind = "whale" | "turtle" | "school";
+// a fish of the school: its place in the formation (ox, oy), where it is (world px) and how fast it goes
+interface Minnow { ox: number; oy: number; x: number; y: number; vx: number; vy: number; w: number; ph: number }
+// heading dir (±1) at speed px/s; x, y is its middle (world px); w its width
+interface Guest { kind: GuestKind; dir: number; x: number; y: number; speed: number; w: number; ph: number; school: Minnow[] }
+const GUEST_ART = Object.fromEntries((["turtle", "whale"] as const).map((name): [string, HTMLImageElement] => {
+  const img = new Image();
+  img.src = `/assets/visitors/${name}.png`;
+  return [name, img];
+}));
+let guest: Guest | null = null, whaleShade: HTMLCanvasElement | null = null;
+// (?visitor= only picks the first one)
+let forcedGuest = new URLSearchParams(location.search).get("visitor") as GuestKind | null;
+if (forcedGuest && !["whale", "turtle", "school"].includes(forcedGuest)) forcedGuest = null;
+let nextGuest = seaNow() + (forcedGuest ? 1000 : rand(50, 120) * 1000);
+// the whale, filled in a deep blue
+const shadeOf = (img: HTMLImageElement) => {
+  if (whaleShade || !img.naturalWidth) return whaleShade;
+  const c = document.createElement("canvas");
+  c.width = img.naturalWidth;
+  c.height = img.naturalHeight;
+  const g = c.getContext("2d")!;
+  g.drawImage(img, 0, 0);
+  g.globalCompositeOperation = "source-in";
+  g.fillStyle = "#041c46";
+  g.fillRect(0, 0, c.width, c.height);
+  return (whaleShade = c);
+};
+const sendGuest = (kind: GuestKind, cam: number, V: number, W: number) => {
+  const dir = Math.random() < 0.5 ? 1 : -1;
+  // somewhere in the water in view, the whale deep down
+  const top = Math.max(V * 0.86 + 70, cam + 60), bottom = Math.min(V * 1.72, cam + V - 60);
+  const w = kind === "whale" ? Math.min(560, W * 0.5) : kind === "turtle" ? 96 : 200;
+  const y = top + (bottom - top) * (kind === "whale" ? rand(0.55, 0.85) : rand(0.2, 0.8));
+  const x = dir > 0 ? -w : W + w;
+  const school: Minnow[] = [];
+  if (kind === "school") {
+    for (let i = 0; i < 30; i++) {
+      // a loose oval, denser in the middle
+      const a = rand(0, Math.PI * 2), r = Math.sqrt(Math.random());
+      const ox = Math.cos(a) * r * 95, oy = Math.sin(a) * r * 34;
+      school.push({ ox, oy, x: x + ox, y: y + oy, vx: dir * 150, vy: 0, w: rand(13, 19), ph: rand(0, 6.3) });
+    }
+  }
+  guest = { kind, dir, x, y, speed: kind === "whale" ? 55 : kind === "turtle" ? 42 : 150, w, ph: rand(0, 6.3), school };
+};
+// layer: the whale's shadow goes behind the plants, the turtle and the school swim with the fish
+const drawGuest = (ctx: CanvasRenderingContext2D, layer: "back" | "front", now: number, t: number, dt: number, cam: number, V: number, W: number) => {
+  if (layer === "back" && !guest && now > nextGuest) {
+    // only when enough of the sea is in view; otherwise look again shortly
+    if (waterline() < V * 0.55) {
+      sendGuest(forcedGuest ?? pick<GuestKind>(["whale", "turtle", "turtle", "school", "school", "school"]), cam, V, W);
+      forcedGuest = null;
+    } else nextGuest = now + 5000;
+  }
+  const g = guest;
+  if (!g || (layer === "back") !== (g.kind === "whale")) return;
+  g.x += g.dir * g.speed * speedScale * dt;
+  if (g.kind === "whale") {
+    const img = shadeOf(GUEST_ART.whale), h = img ? (g.w * img.height) / img.width : 0;
+    if (img) {
+      ctx.save();
+      ctx.globalAlpha = 0.3 + 0.12 * night;
+      ctx.translate(g.x, g.y - cam + Math.sin(t * 0.35 + g.ph) * 12);
+      ctx.scale(g.dir, 1);
+      ctx.rotate(Math.sin(t * 0.5 + g.ph) * 0.03);
+      ctx.drawImage(img, -g.w / 2, -h / 2, g.w, h);
+      ctx.restore();
+    }
+  } else if (g.kind === "turtle") {
+    const img = GUEST_ART.turtle;
+    if (img.naturalWidth) {
+      const h = (g.w * img.naturalHeight) / img.naturalWidth;
+      ctx.save();
+      ctx.translate(g.x, g.y - cam + Math.sin(t * 0.9 + g.ph) * 6);
+      ctx.scale(g.dir, 1);
+      // a paddling rock
+      ctx.rotate(Math.sin(t * 2.2 + g.ph) * 0.06);
+      ctx.drawImage(img, -g.w / 2, -h / 2, g.w, h);
+      ctx.restore();
+    }
+  } else {
+    // each fish springs to its place in the formation (which sways as the school goes), darting from the pointer
+    for (const m of g.school) {
+      const tx = g.x + m.ox, ty = g.y + m.oy + Math.sin(t * 1.3 + g.x * 0.01 + m.ox * 0.02) * 14;
+      let ax = 7 * (tx - m.x) - 3.5 * (m.vx - g.dir * g.speed * speedScale), ay = 7 * (ty - m.y) - 3.5 * m.vy;
+      if (pointer) {
+        const dx = m.x - pointer.x, dy = m.y - cam - pointer.y, d = Math.hypot(dx, dy);
+        if (d < 110 && d > 0.1) { ax += (dx * 4000 * (1 - d / 110)) / d; ay += (dy * 4000 * (1 - d / 110)) / d; }
+      }
+      m.vx += ax * dt;
+      m.vy += ay * dt;
+      m.x += m.vx * dt;
+      m.y += m.vy * dt;
+      const face = Math.abs(m.vx) > 10 ? Math.sign(m.vx) : g.dir, pitch = Math.max(-0.5, Math.min(0.5, Math.atan2(m.vy, Math.abs(m.vx) + 1)));
+      drawSprite(ctx, FISH.grey, m.x, m.y - cam, m.w, face, pitch, Math.sin(t * 14 + m.ph) * WIGGLE * 1.5, 1);
+    }
+  }
+  // gone off the far side
+  const margin = g.w / 2 + 40;
+  if ((g.dir > 0 && g.x - margin > W) || (g.dir < 0 && g.x + margin < 0)) {
+    guest = null;
+    nextGuest = now + rand(60, 150) * 1000;
+  }
+};
+
 const drawFish = (ctx: CanvasRenderingContext2D) => {
   const now = seaNow(), t = now / 1000, dt = Math.min(0.05, (now - lastFishFrame) / 1000);
   lastFishFrame = now;
@@ -1166,6 +1278,7 @@ const drawFish = (ctx: CanvasRenderingContext2D) => {
   // graze the excess away, sooner, more often and in bigger bites the more excess there is.
   const crowd = plants.length, excess = Math.max(0, crowd - PLANT_ROOM);
   if (!excess) for (const p of plants) p.size = Math.min(1, p.size + REGROW * dt);
+  drawGuest(ctx, "back", now, t, dt, cam, V, W);
   for (const p of plants) drawPlant(ctx, p, t, now, cam);
   const grace = excess ? Math.max(3000, 12000 - excess * 1000) : 15000;
   const grazeRate = excess ? 0.1 * (1 + excess / 3) : 0.02, bite = excess ? 0.25 * (1 + excess / 6) : 0.15;
@@ -1239,6 +1352,15 @@ const drawFish = (ctx: CanvasRenderingContext2D) => {
         ay += dy * push;
       }
     }
+    // and make way for a passing turtle
+    if (guest?.kind === "turtle") {
+      const dx = f.x - guest.x, dy = (f.y - guest.y) * 1.3, d = Math.hypot(dx, dy), r = guest.w * 0.75 + f.size * 0.4;
+      if (d < r && d > 0.01) {
+        const push = (1400 * (1 - d / r)) / d;
+        ax += dx * push;
+        ay += dy * push;
+      }
+    }
     if (pointer) {
       const dx = f.x - pointer.x, dy = f.y - cam - pointer.y, d = Math.hypot(dx, dy);
       if (d < FLEE_R && d > 0.1) {
@@ -1302,6 +1424,7 @@ const drawFish = (ctx: CanvasRenderingContext2D) => {
     fishGlow(ctx, f.x, f.y - cam, f.size);
     drawSprite(ctx, f.img, f.x, f.y - cam, f.size, f.face, pitch, Math.sin(f.beat) * WIGGLE, f.alpha ?? 1);
   }
+  drawGuest(ctx, "front", now, t, dt, cam, V, W);
 
   // crumbs from bitten plants drift and fade
   for (let i = bits.length - 1; i >= 0; i--) {
