@@ -866,9 +866,95 @@ const drawPlant = (ctx: CanvasRenderingContext2D, p: Plant, t: number, now: numb
   ctx.restore();
 };
 
+// ---------- shooting stars ----------
+// On a clear night, every so often a shooting star streaks across the sky (a bright head on a fading tail,
+// gone within a second, with the faintest twinkle). Clicking one as it goes makes a wish: it bursts into
+// sparkles with a rising chime. ?stars sends them every second or two. None with reduced motion.
+// x, y is where it starts (world px), vx, vy its velocity (px/s), t0 when (sea clock ms), life in s, len the
+// tail (px)
+interface Meteor { x: number; y: number; vx: number; vy: number; t0: number; life: number; len: number }
+const meteors: Meteor[] = [];
+// a click lands a moment after the eye sees the streak, by which time the star has flown on, so a wish counts
+// anywhere along where it has been for the last WISH_GRACE s, even just after it's gone
+const WISH_GRACE = 0.45;
+const manyStars = new URLSearchParams(location.search).has("stars");
+let nextMeteor = seaNow() + (manyStars ? 800 : rand(4000, 10000));
+// a meteor's head and the end of its tail at `now`, in screen px
+const meteorAt = (m: Meteor, now: number, cam: number) => {
+  const age = (now - m.t0) / 1000, speed = Math.hypot(m.vx, m.vy);
+  const hx = m.x + m.vx * age, hy = m.y + m.vy * age - cam, k = Math.min(m.len, speed * age) / speed;
+  return { age, hx, hy, tx: hx - m.vx * k, ty: hy - m.vy * k };
+};
+const drawMeteors = (ctx: CanvasRenderingContext2D, now: number, cam: number, V: number, W: number) => {
+  if (now > nextMeteor) {
+    nextMeteor = now + (manyStars ? rand(800, 2000) : rand(5000, 16000));
+    // only while the night sky is clear and in view
+    if (!reduced && night > 0.7 && weather.level < 0.3 && waterline() > V * 0.35) {
+      // high up and shallow, so it's well across the sky before it would reach the hills (where it burns out)
+      const dir = Math.random() < 0.5 ? -1 : 1, a = rand(0.2, 0.42), speed = rand(900, 1300);
+      const y = rand(V * 0.03, V * 0.2), vy = Math.sin(a) * speed;
+      meteors.push({ x: rand(W * 0.1, W * 0.9), y, vx: dir * Math.cos(a) * speed, vy, t0: now, life: Math.min(rand(0.7, 1.1), (V * 0.5 - y) / vy), len: rand(120, 200) });
+      sound?.chime([2637, 3136], { gain: 0.015, gap: 0.07, wet: 0.85, decay: 1.6 });
+    }
+  }
+  for (let i = meteors.length - 1; i >= 0; i--) {
+    const m = meteors[i], { age, hx, hy, tx, ty } = meteorAt(m, now, cam);
+    if (age > m.life + WISH_GRACE) { meteors.splice(i, 1); continue; }
+    if (age > m.life) continue; // gone, but can still be wished on
+    // flares up, then fades
+    const alpha = Math.sin((Math.PI * age) / m.life);
+    const tail = ctx.createLinearGradient(hx, hy, tx, ty);
+    tail.addColorStop(0, `rgb(255 255 255 / ${alpha.toFixed(3)})`);
+    tail.addColorStop(0.3, `rgb(190 235 255 / ${(alpha * 0.6).toFixed(3)})`);
+    tail.addColorStop(1, "rgb(160 210 255 / 0)");
+    // (at least two scene pixels wide, or the 3px pixelation would lose it)
+    ctx.strokeStyle = tail;
+    ctx.lineWidth = 5;
+    ctx.lineCap = "round";
+    ctx.beginPath();
+    ctx.moveTo(hx, hy);
+    ctx.lineTo(tx, ty);
+    ctx.stroke();
+    ctx.fillStyle = `rgb(255 255 255 / ${alpha.toFixed(3)})`;
+    ctx.beginPath();
+    ctx.arc(hx, hy, 4, 0, Math.PI * 2);
+    ctx.fill();
+  }
+};
+// a click on (or near) a shooting star's streak: wish on it
+const wishAt = (x: number, y: number) => {
+  const now = seaNow(), cam = camera();
+  for (let i = meteors.length - 1; i >= 0; i--) {
+    const m = meteors[i], { age, hx, hy } = meteorAt(m, now, cam), speed = Math.hypot(m.vx, m.vy);
+    // distance from the click to the path it has flown along lately (its tail and the last WISH_GRACE s)
+    const back = Math.min(age, m.len / speed + WISH_GRACE);
+    const dx = -m.vx * back, dy = -m.vy * back, k = Math.max(0, Math.min(1, ((x - hx) * dx + (y - hy) * dy) / (dx * dx + dy * dy || 1)));
+    if (Math.hypot(x - (hx + dx * k), y - (hy + dy * k)) > 34) continue;
+    meteors.splice(i, 1);
+    sound?.chime([1568, 1975.5, 2349.3, 3136, 3951], { x, gain: 0.07, gap: 0.06, wet: 0.75, decay: 2 });
+    const colors = ["#ffffff", "#bff6ff", "#ffd6f7", "#fff6b0"];
+    for (let j = 0; j < 14; j++) {
+      const s = document.createElement("span"), a = (j / 14) * Math.PI * 2 + rand(-0.2, 0.2), r = rand(40, 95);
+      s.className = "spark";
+      s.textContent = pick(["✦", "✧", "⋆"]);
+      s.style.left = `${x - 6}px`;
+      s.style.top = `${y - 8}px`;
+      s.style.color = pick(colors);
+      document.body.append(s);
+      s.animate(
+        [{ opacity: 1, transform: "scale(1.3)" }, { opacity: 0, transform: `translate(${(Math.cos(a) * r).toFixed(1)}px, ${(Math.sin(a) * r).toFixed(1)}px) scale(.4) rotate(${rand(-180, 180).toFixed(0)}deg)` }],
+        { duration: rand(700, 1100), easing: "cubic-bezier(.2, .8, .3, 1)" },
+      ).finished.then(() => s.remove());
+    }
+    return true;
+  }
+  return false;
+};
+
 window.addEventListener("pointerdown", (e) => {
   if (e.button !== 0 || targetOf(e).closest("a, button, .xp")) return;
   const x = e.clientX;
+  if (wishAt(x, e.clientY)) return;
   if (onSkyBody(x, e.clientY)) {
     flipped = { night: nightTarget() >= 0.5 ? 0 : 1, clockNight: clockNight() >= 0.5 };
     if (flipped.night) {
@@ -1275,6 +1361,7 @@ const drawFish = (ctx: CanvasRenderingContext2D) => {
   const V = innerHeight, W = innerWidth, wl = waterline(), cam = camera();
   const top = V * 0.86 + 70, bottom = V * 1.78;
   drawWeather(ctx, now, dt, cam, V, W);
+  drawMeteors(ctx, now, cam, V, W);
 
   for (let i = pellets.length - 1; i >= 0; i--) {
     const p = pellets[i];
