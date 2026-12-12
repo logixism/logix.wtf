@@ -441,8 +441,10 @@ html[data-activity="idle"] .lcd-link { display: none; }
 .xp:is(:hover, :focus-within, .dragging) { --sway: 0; }
 /* #dither (built in script) quantises each window like the background without pixelating its text. It sits
    on the window's parts rather than the window so the filter region stays tight (the drop shadow would
-   otherwise multiply the filtered area; Safari runs SVG filters on the CPU). */
-.xp > * { filter: url(#dither); }
+   otherwise multiply the filtered area; Safari runs SVG filters on the CPU). Each part gets its own layer:
+   Safari places the filter's user space (the feImage tile) at the enclosing layer's origin, so every part
+   below the window's top-left corner otherwise filtered to nothing. */
+.xp > * { filter: url(#dither); will-change: transform; }
 /* Windows rest translucent over the water and come forward when used. filter: opacity() rather than
    opacity, which the reveal animation holds at 1. Only where hover exists, so touch keeps them solid. */
 @media (hover: hover) {
