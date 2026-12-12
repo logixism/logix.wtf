@@ -517,16 +517,32 @@ html[data-activity="idle"] .lcd-link { display: none; }
   font: bold 10px var(--ui); color: #fff; white-space: nowrap; text-shadow: 0 1px 1px rgb(0 30 80 / .7);
   background: hsl(var(--hue) 70% 42% / .78); box-shadow: inset 0 1px 0 rgb(255 255 255 / .45);
 }
+/* your badge: the certified button's glass, with your own creature in a bead (drawn by script, sky behind
+   it above the water and the deep below) */
 .you-tag {
   position: fixed; left: max(12px, env(safe-area-inset-left)); bottom: max(12px, env(safe-area-inset-bottom)); z-index: 20;
-  display: flex; align-items: center; gap: 6px; margin: 0; padding: 4px 11px 4px 6px; border-radius: 999px;
-  font: 11px var(--ui); color: #fff; text-shadow: 0 1px 1px rgb(0 40 120 / .6); pointer-events: none;
-  background: linear-gradient(rgb(110 195 255 / .55), rgb(0 95 235 / .6)); box-shadow: inset 0 1px 0 rgb(255 255 255 / .7), 0 4px 12px rgb(0 40 130 / .3);
-  -webkit-backdrop-filter: blur(6px); backdrop-filter: blur(6px); transition: opacity 1.2s;
+  display: flex; align-items: center; gap: 9px; margin: 0; padding: 5px 18px 5px 5px; border-radius: 999px; overflow: hidden;
+  color: #fff; text-shadow: 0 1px 2px rgb(0 40 120 / .8); pointer-events: none;
+  background: linear-gradient(180deg, rgb(110 195 255 / .45), rgb(0 95 235 / .7) 55%, rgb(50 170 255 / .75));
+  -webkit-backdrop-filter: blur(6px) saturate(1.8); backdrop-filter: blur(6px) saturate(1.8);
+  box-shadow: inset 0 1px 0 rgb(255 255 255 / .9), inset 0 -8px 12px rgb(120 235 255 / .5), 0 6px 16px rgb(0 60 160 / .35);
+  transition: opacity 1.2s;
 }
-.you-tag i { width: 12px; height: 12px; border-radius: 50%; background: radial-gradient(circle at 35% 30%, #fff8, transparent 55%), hsl(var(--hue) 85% 60%); box-shadow: 0 0 0 1px rgb(255 255 255 / .6); }
+.you-tag::before { content: ""; position: absolute; left: 3px; right: 3px; top: 0; height: 48%; border-radius: 999px; background: linear-gradient(#fff, rgb(255 255 255 / .12)); }
+.you-tag > * { position: relative; }
 .you-tag[hidden] { display: none; }
-.you-tag span { opacity: .85; }
+.you-bead {
+  --top: #c4ecff; --base: #3b9bf0;
+  flex: none; width: 36px; height: 36px; border-radius: 50%; overflow: hidden;
+  background: radial-gradient(circle at 50% 118%, rgb(255 255 255 / .55), transparent 58%), radial-gradient(circle at 50% 28%, var(--top), var(--base) 80%);
+  box-shadow: inset 0 -4px 8px rgb(0 0 0 / .18), 0 0 0 2px hsl(var(--hue) 90% 62%), 0 0 10px hsl(var(--hue) 95% 60% / .7);
+}
+.you-bead.under { --top: #4a98e6; --base: #072d7a; }
+.you-bead canvas { display: block; width: 100%; height: 100%; image-rendering: pixelated; }
+.you-bead::after { content: ""; position: absolute; inset: 4% 24% 66%; border-radius: 50% 50% 42% 42%; background: linear-gradient(rgb(255 255 255 / .55), rgb(255 255 255 / 0)); }
+.you-text { display: flex; flex-direction: column; gap: 1px; }
+.you-text b { font: bold 13px/1.1 var(--title); }
+.you-text small { font: 10.5px/1.1 var(--ui); opacity: .9; }
 html.screensaver .you-tag { opacity: 0; }
 /* on a phone the dock can fill the bottom edge */
 @media (max-width: 40rem) { .you-tag { bottom: auto; top: max(10px, env(safe-area-inset-top)); } }

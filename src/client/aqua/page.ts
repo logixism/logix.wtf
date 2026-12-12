@@ -2,7 +2,7 @@ import { createAquaGlass } from "./glass";
 import type { AquaGlass } from "./glass";
 import { scene } from "./scene";
 import { createSound } from "./sound";
-import { forget, report, visitors } from "./swarm";
+import { forget, report, visitors, you } from "./swarm";
 import type { Visitor } from "./swarm";
 
 type Point = [x: number, y: number];
@@ -952,11 +952,11 @@ const ellipse = (ctx: CanvasRenderingContext2D, x: number, y: number, rx: number
   ctx.beginPath();
   ctx.ellipse(x, y, rx, ry, rot, 0, Math.PI * 2);
 };
-const drawVisitor = (ctx: CanvasRenderingContext2D, v: Visitor, x: number, y: number, t: number, vx: number, alpha: number) => {
+const drawVisitor = (ctx: CanvasRenderingContext2D, v: Pick<Visitor, "hue" | "phase" | "jelly">, x: number, y: number, t: number, vx: number, alpha: number, size = CREATURE) => {
   const m = v.jelly, hue = v.hue;
   ctx.save();
   ctx.translate(x, y);
-  ctx.scale(CREATURE, CREATURE);
+  ctx.scale(size, size);
   if (m < 0.98) {
     // the wings beat (seen face-on, so a beat narrows them) and fold away as it goes under; it banks into turns
     const beat = reduced ? 0.8 : Math.abs(Math.sin(t * 9 + v.phase));
@@ -1020,6 +1020,10 @@ const drawVisitor = (ctx: CanvasRenderingContext2D, v: Visitor, x: number, y: nu
   }
   ctx.restore();
 };
+// your own creature, in the corner badge's bead: 18 px drawn at 2 css px a pixel, pixelated like the scene
+const pet = document.querySelector<HTMLCanvasElement>("[data-you-pet]")!.getContext("2d")!;
+const petBead = document.querySelector<HTMLElement>("[data-you-bead]")!;
+const mine = { hue: you.hue, phase: 0, jelly: 0 };
 let lastVisitorFrame = performance.now();
 const drawVisitors = (ctx: CanvasRenderingContext2D, cam: number, V: number, W: number) => {
   const now = performance.now(), dt = Math.min(0.05, (now - lastVisitorFrame) / 1000), t = now / 1000;
@@ -1028,6 +1032,12 @@ const drawVisitors = (ctx: CanvasRenderingContext2D, cam: number, V: number, W: 
   const at = pointer ?? { x: W / 2, y: V / 2 };
   report(at.x / W, (at.y + cam) / V);
   const S = V * 0.86, k = 1 - Math.exp(-dt * 4);
+  const under = at.y + cam > S;
+  mine.jelly += ((under ? 1 : 0) - mine.jelly) * Math.min(1, dt * 5);
+  petBead.classList.toggle("under", under);
+  // (a jellyfish hangs below its middle, so it goes up as it turns into one)
+  pet.clearRect(0, 0, 18, 18);
+  drawVisitor(pet, mine, 9, 9.5 - 3.5 * mine.jelly, t, 0, 1, 0.6);
   for (const v of visitors.values()) {
     const alpha = v.gone !== null ? 1 - (now - v.gone) / 600 : Math.min(1, (now - v.born) / 600);
     if (v.gone !== null && alpha <= 0) { forget(v); continue; }

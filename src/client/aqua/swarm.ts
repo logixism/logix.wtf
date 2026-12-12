@@ -38,9 +38,11 @@ const device = ((): string => {
 const layer = document.querySelector<HTMLElement>(".swarm")!;
 const badge = document.querySelector<HTMLElement>("[data-you]")!;
 const others = badge.querySelector<HTMLElement>("[data-you-others]")!;
-const myName = visitorName(device);
-badge.querySelector<HTMLElement>("[data-you-name]")!.textContent = myName;
-badge.style.setProperty("--hue", String(hueOf(myName)));
+// you, as the others see you (./page draws your creature in the badge)
+export const you = { name: visitorName(device), hue: 0 };
+you.hue = hueOf(you.name);
+badge.querySelector<HTMLElement>("[data-you-name]")!.textContent = you.name;
+badge.style.setProperty("--hue", String(you.hue));
 badge.hidden = false;
 
 export const visitors = new Map<string, Visitor>();
@@ -78,7 +80,7 @@ const apply = (list: SwarmVisitor[]): void => {
   }
   for (const v of visitors.values()) if (!here.has(v.id) && v.gone === null) v.gone = now;
   others.hidden = here.size === 0;
-  others.textContent = here.size === 1 ? "· 1 other here" : `· ${here.size} others here`;
+  others.textContent = here.size === 1 ? " · 1 other here" : ` · ${here.size} others here`;
 };
 
 let sent = { x: NaN, y: NaN }, sentAt = 0, posting = false;
