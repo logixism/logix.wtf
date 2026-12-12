@@ -514,7 +514,30 @@ interface Fish extends FishSpec {
   leap: Leap | null;
   // whether it was darting off from the pointer last frame
   spooked?: boolean;
+  // feeding plumps a fish up: fed is how much bigger it is getting (0..FED_MAX, wearing off), size its
+  // width now (px; w is its normal width)
+  fed: number;
+  size: number;
+  // after a gulp it swims on the way it came at the food (along awayX, awayY until awayUntil) and leaves
+  // food alone until chew (sea clock ms)
+  awayX: number;
+  awayY: number;
+  awayUntil: number;
+  chew: number;
 }
+// each bite of food makes a fish 12% bigger, up to 60%; that wears off with a 45 s time constant
+const FED_STEP = 0.12, FED_MAX = 0.6, FED_TAU = 45;
+// a fish that grabs food darts on with it (px/s, for AWAY_MS), then comes back for more after its chew
+const AWAY_SPEED = 130, AWAY_MS = 800, CHEW_MIN = 1800, CHEW_MAX = 2800;
+// (dx, dy) is the way it was going when it grabbed the food; mostly level, so it veers off rather than dives
+const gulp = (f: Fish, now: number, dx: number, dy: number) => {
+  f.fed = Math.min(FED_MAX, f.fed + FED_STEP);
+  const d = Math.hypot(dx, dy * 0.5) || 1;
+  f.awayX = dx / d;
+  f.awayY = (dy * 0.5) / d;
+  f.awayUntil = now + AWAY_MS;
+  f.chew = now + rand(CHEW_MIN, CHEW_MAX);
+};
 // a fish that has been placed (it has an x)
 type PlacedFish = Fish & { x: number };
 // The school lives in the shader's world coordinates, so it stays below the waterline while scrolling.
@@ -537,6 +560,8 @@ const SCHOOL = [
   plant: null, full: 0,
   // a leap in progress or queued (see leapStep), else null
   leap: null,
+  fed: 0, size: f.w,
+  awayX: 0, awayY: 0, awayUntil: 0, chew: 0,
 }));
 const speedScale = reduced ? 0.2 : 1;
 const WIGGLE = reduced ? 0 : (4 * Math.PI) / 180; // tail swing, ±4°
@@ -865,17 +890,18 @@ const leapStep = (ctx: CanvasRenderingContext2D, f: Fish, now: number, t: number
   f.face = L.dir;
   const above = f.y < S;
   // bigger fish, bigger splash
-  if (above !== L.above) { splash(f.x, S - cam, (above ? 0.45 : 1) * (f.w / 44)); L.above = above; }
+  if (above !== L.above) { splash(f.x, S - cam, (above ? 0.45 : 1) * (f.size / 44)); L.above = above; }
   for (let i = pellets.length - 1; i >= 0; i--) {
     const p = pellets[i];
-    if (p.air && Math.hypot(p.x - f.x, p.y - f.y) < f.w * 0.6) {
+    if (p.air && Math.hypot(p.x - f.x, p.y - f.y) < f.size * 0.6) {
       pellets.splice(i, 1);
+      gulp(f, now, L.dir, 0);
       crumbs(p.x, p.y, p.color, 5);
       sound?.play("pop", { x: f.x, gain: 0.3, rate: rand(1.4, 1.7), bus: "air" });
     }
   }
-  fishGlow(ctx, f.x, f.y - cam, f.w);
-  drawSprite(ctx, f.img, f.x, f.y - cam, f.w, L.dir, Math.atan2(-4 * k * (1 - 2 * s), L.D), Math.sin((t * Math.PI) / 0.22) * WIGGLE, f.alpha ?? 1);
+  fishGlow(ctx, f.x, f.y - cam, f.size);
+  drawSprite(ctx, f.img, f.x, f.y - cam, f.size, L.dir, Math.atan2(-4 * k * (1 - 2 * s), L.D), Math.sin((t * Math.PI) / 0.22) * WIGGLE, f.alpha ?? 1);
   return true;
 };
 // Aims a leap so its peak meets a tossed flake: follows the flake's fall to where it's low enough to
@@ -937,14 +963,17 @@ const drawFish = (ctx: CanvasRenderingContext2D) => {
     // (fish come up toward the surface in the rain, the shallow ones most)
     const py = top + f.depth * (bottom - top) + Math.sin(ts * 0.8 + f.phase * 9) * 12 - weather.level * 60 * (1 - f.depth);
     if (f.x === null) { f.x = px; f.y = py; f.vx = pathV; }
+    // the plumpness from feeding wears off; the size eases after it, so a bite swells rather than jumps
+    f.fed *= Math.exp(-dt / FED_TAU);
+    f.size += (f.w * (1 + f.fed) - f.size) * Math.min(1, dt * 4);
     if (f.leap && now >= f.leap.start && leapStep(ctx, f, now, t, V, cam)) continue;
     // aim for the copy of the wrapping path nearest the fish, so pulling it away never makes it jump
     const tx = px + span * Math.round((f.x - px) / span);
 
-    // steering: swim toward the nearest pellet in reach, else a spring back onto the path (matching its
-    // speed); the pointer pushes fish away
+    // steering: swim toward the nearest pellet in reach (unless still chewing the last), else dart on with
+    // a mouthful, else a spring back onto the path (matching its speed); the pointer pushes fish away
     let food: Pellet | null = null, best = FOOD_R;
-    for (const p of pellets) {
+    if (now >= f.chew) for (const p of pellets) {
       if (p.air) continue;
       const d = Math.hypot(p.x - f.x, p.y - f.y);
       if (d < best) { best = d; food = p; }
@@ -953,6 +982,9 @@ const drawFish = (ctx: CanvasRenderingContext2D) => {
     if (food) {
       ax = 4 * (food.x - f.x) - 3 * f.vx;
       ay = 4 * (food.y - f.y) - 3 * f.vy;
+    } else if (now < f.awayUntil) {
+      ax = 4 * (f.awayX * AWAY_SPEED - f.vx);
+      ay = 4 * (f.awayY * AWAY_SPEED - f.vy);
     } else {
       // grazing: a hungry fish swims over for a bite once a plant has been there a while. The excess are the
       // newest plants (planting order, index >= PLANT_ROOM), so it goes for the newest of those; otherwise
@@ -986,7 +1018,7 @@ const drawFish = (ctx: CanvasRenderingContext2D) => {
     // or below one another.
     for (const o of SCHOOL) {
       if (o === f || o.x === null) continue;
-      const dx = f.x - o.x, dy = (f.y - o.y) * 1.6, d = Math.hypot(dx, dy), r = (f.w + o.w) * 0.55;
+      const dx = f.x - o.x, dy = (f.y - o.y) * 1.6, d = Math.hypot(dx, dy), r = (f.size + o.size) * 0.55;
       if (d < r && d > 0.01) {
         const push = (900 * (1 - d / r)) / d;
         ax += dx * push;
@@ -1004,7 +1036,7 @@ const drawFish = (ctx: CanvasRenderingContext2D) => {
       const spooked = d < FLEE_R * 0.55 && seaFrozenAt === null;
       if (spooked && !f.spooked && now > swishAt) {
         swishAt = now + 150;
-        sound?.swish({ x: f.x, gain: 0.07 * (f.w / 44) });
+        sound?.swish({ x: f.x, gain: 0.07 * (f.size / 44) });
       }
       f.spooked = spooked;
     }
@@ -1017,12 +1049,15 @@ const drawFish = (ctx: CanvasRenderingContext2D) => {
     if (f.x > W + f.w) f.x -= span;
     else if (f.x < -f.w) f.x += span;
     // stay in the water (world waterline is V * .86)
-    const ceil = V * 0.86 + f.w * 0.5, sand = floorAt(f.x) - f.w * 0.35;
+    const ceil = V * 0.86 + f.size * 0.5, sand = floorAt(f.x) - f.size * 0.35;
     if (f.y < ceil) { f.y = ceil; f.vy = Math.max(f.vy, 0); }
     if (f.y > sand) { f.y = sand; f.vy = Math.min(f.vy, 0); }
 
-    if (food && best < f.w * 0.4) {
+    if (food && best < f.size * 0.4) {
       pellets.splice(pellets.indexOf(food), 1);
+      // on the way it came at it (or, if it had all but stopped, the way the food was)
+      if (Math.hypot(f.vx, f.vy) > 20) gulp(f, now, f.vx, f.vy);
+      else gulp(f, now, food.x - f.x, food.y - f.y);
       glass!.burst(food.x, food.y - cam);
       // a gulp: a low bubble and a little one after it
       const loud = heard(food.y);
@@ -1031,7 +1066,7 @@ const drawFish = (ctx: CanvasRenderingContext2D) => {
     }
     if (!food && f.plant) {
       const p = f.plant, [gx, gy] = biteSpot(p, now);
-      if (Math.hypot(gx - f.x, gy - f.y) < f.w * 0.6) {
+      if (Math.hypot(gx - f.x, gy - f.y) < f.size * 0.6) {
         // only excess plants (the newest) can be eaten away; the rest just get trimmed and regrow
         p.size = plants.indexOf(p) >= PLANT_ROOM ? p.size - bite : Math.max(NIBBLE_FLOOR, p.size - bite);
         crumbs(gx, gy, p.main, 4);
@@ -1050,8 +1085,8 @@ const drawFish = (ctx: CanvasRenderingContext2D) => {
     if (Math.abs(f.vx) > 12) f.face = Math.sign(f.vx);
     const pitch = Math.max(-0.6, Math.min(0.6, Math.atan2(f.vy, Math.abs(f.vx) + 1)));
     f.beat += (dt * Math.PI * (1 + Math.abs(sp - Math.abs(pathV)) / 120)) / f.wig;
-    fishGlow(ctx, f.x, f.y - cam, f.w);
-    drawSprite(ctx, f.img, f.x, f.y - cam, f.w, f.face, pitch, Math.sin(f.beat) * WIGGLE, f.alpha ?? 1);
+    fishGlow(ctx, f.x, f.y - cam, f.size);
+    drawSprite(ctx, f.img, f.x, f.y - cam, f.size, f.face, pitch, Math.sin(f.beat) * WIGGLE, f.alpha ?? 1);
   }
 
   // crumbs from bitten plants drift and fade
