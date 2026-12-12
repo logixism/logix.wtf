@@ -311,18 +311,31 @@ if (!reduced) {
 }
 
 // ---------- day and night ----------
-// The sky keeps the visitor's own time: day from 7:00, the sun setting from 19:00 to 20:30 into the night
-// (moon, stars, aurora, glowing plankton), the moon setting from 5:30 to 7:00. Clicking the sun or moon flips
-// it; that holds until the clock next goes from day to night or back, then the sky keeps the time again.
-// `night` (0 day … 1 night) eases toward its target and drives the shader's u_night.
-const clockNight = () => {
-  const d = new Date(), h = d.getHours() + d.getMinutes() / 60 + d.getSeconds() / 3600;
-  if (h >= 7 && h < 19) return 0;
-  if (h >= 19 && h < 20.5) return (h - 19) / 1.5;
-  if (h >= 20.5 || h < 5.5) return 1;
-  return 1 - (h - 5.5) / 1.5;
+// The sky follows the real sun where the visitor is: day while it's more than 6° up, the sunset (into the
+// night's moon, stars, aurora and glowing plankton) as it goes from 6° up to 8° below the horizon, and the
+// same backwards at dawn, so the page's sun meets the hills when the real one sets. Where: Kharkiv for a
+// browser on Ukrainian time; elsewhere a guess from the time zone (the longitude its standard offset is the
+// solar time of, at a middling 45°N), close enough to put dusk within the hour without asking for a
+// location. Clicking the sun or moon flips it; that holds until the real sun next rises or sets, then the
+// sky follows it again. `night` (0 day … 1 night) eases toward its target and drives the shader's u_night.
+const SKY_AT = (() => {
+  const zone = Intl.DateTimeFormat().resolvedOptions().timeZone;
+  if (/^Europe\/(Kyiv|Kiev|Zaporozhye|Uzhgorod)$/.test(zone)) return { lat: 50.0, lon: 36.23 };
+  const year = new Date().getFullYear(), west = Math.max(new Date(year, 0, 1).getTimezoneOffset(), new Date(year, 6, 1).getTimezoneOffset());
+  return { lat: 45, lon: (-west / 60) * 15 };
+})();
+// the sun's elevation (degrees) at `at` (ms) seen from lat, lon (a low-precision solar position, good to a
+// fraction of a degree)
+const sunElevation = (at: number, lat: number, lon: number) => {
+  const rad = Math.PI / 180, d = at / 86_400_000 - 10_957.5; // days from J2000
+  const g = (357.529 + 0.98560028 * d) * rad, q = 280.459 + 0.98564736 * d;
+  const ecl = (q + 1.915 * Math.sin(g) + 0.02 * Math.sin(2 * g)) * rad, tilt = (23.439 - 0.00000036 * d) * rad;
+  const dec = Math.asin(Math.sin(tilt) * Math.sin(ecl)), ra = Math.atan2(Math.cos(tilt) * Math.sin(ecl), Math.cos(ecl));
+  const hour = (18.697374558 + 24.06570982441908 * d) * 15 * rad + lon * rad - ra;
+  return Math.asin(Math.sin(lat * rad) * Math.sin(dec) + Math.cos(lat * rad) * Math.cos(dec) * Math.cos(hour)) / rad;
 };
-// a click's choice, and which side of the day the clock was on then
+const clockNight = () => Math.min(1, Math.max(0, (6 - sunElevation(Date.now(), SKY_AT.lat, SKY_AT.lon)) / 14));
+// a click's choice, and which side of the day the real sky was on then
 let flipped: { night: number; clockNight: boolean } | null = saved?.flipped ?? null;
 const nightTarget = () => {
   const clock = clockNight();
