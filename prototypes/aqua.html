@@ -1262,8 +1262,10 @@ if (glass && !reduced) {
 
   // Sinks from (x, y) into `slot` (an invisible dock button holding its place): it sinks against water drag
   // at its own pace, wanders on a few slow random sways, is steered toward the slot more and more as it
-  // descends, and settles in on a soft spring, shrinking to dock size on the way. The slot is re-read every
-  // frame, so the bubble still lands right while the dock shifts.
+  // descends, and settles in on a soft spring, shrinking to dock size on the way. It moves in the scene's
+  // world coordinates, so scrolling carries it along with the water, while the slot stays put on screen
+  // (re-read every frame, so the bubble also lands right while the dock shifts); far from the slot after a
+  // scroll, it sinks faster to catch up.
   const sinkTo = (slot, icon, x, y, done) => {
     const el = document.createElement("i");
     el.className = "float-bubble";
@@ -1274,31 +1276,34 @@ if (glass && !reduced) {
     el.animate([{ scale: 0 }, { scale: 1 }], { duration: 300, easing: SPRING });
     const sink = rand(120, 170); // terminal sinking speed, px/s
     const sways = Array.from({ length: 3 }, () => ({ a: rand(25, 60), f: rand(0.7, 2.4), p: rand(0, 6.3) }));
-    const t0 = performance.now(), y0 = y;
-    let vx = rand(-20, 20), vy = -30, last = t0, wasAir = y < waterline();
+    const t0 = performance.now(), wy0 = y + camera();
+    let wy = wy0, vx = rand(-20, 20), vy = -30, last = t0, wasAir = y < waterline();
     const step = (now) => {
-      const dt = Math.min(0.05, (now - last) / 1000), t = (now - t0) / 1000;
+      const dt = Math.min(0.05, (now - last) / 1000), t = (now - t0) / 1000, cam = camera();
       last = now;
-      const r = slot.getBoundingClientRect(), tx = r.left + r.width / 2, ty = r.top + r.height / 2;
-      const dist = Math.hypot(tx - x, ty - y), progress = Math.min(1, Math.max(0, (y - y0) / Math.max(1, ty - y0)));
+      // the slot is on screen; in world coordinates it moves with the scroll
+      const r = slot.getBoundingClientRect(), tx = r.left + r.width / 2, ty = r.top + r.height / 2 + cam;
+      const dist = Math.hypot(tx - x, ty - wy), progress = Math.min(1, Math.max(0, (wy - wy0) / Math.max(1, ty - wy0)));
       // wander, fading out as the bubble gets close
       let ax = 0;
       for (const s of sways) ax += s.a * Math.sin(t * s.f + s.p);
       ax *= 1 - smooth(0.6, 1, progress);
       let ay;
       if (dist > 70) {
-        ay = (Math.sign(ty - y) * sink - vy) * 1.5; // drag toward the sinking speed (rising if it started below)
+        // drag toward the sinking speed (rising if it's below the slot), faster when far behind after a scroll
+        ay = (Math.sign(ty - wy) * (sink + Math.max(0, dist - 400) * 0.6) - vy) * 1.5;
         const steer = smooth(0.15, 0.85, progress);
         ax += steer * (2.5 * (tx - x) - 2 * vx);
       } else {
         // close: a soft spring settles it into the slot
         ax += 7 * (tx - x) - 4.5 * vx;
-        ay = 7 * (ty - y) - 4.5 * vy;
+        ay = 7 * (ty - wy) - 4.5 * vy;
       }
       vx += ax * dt;
       vy += ay * dt;
       x += vx * dt;
-      y += vy * dt;
+      wy += vy * dt;
+      y = wy - cam;
       el.style.transform = `translate(${x.toFixed(1)}px, ${y.toFixed(1)}px) scale(${(1 - progress * (1 - r.width / 64)).toFixed(3)})`;
       if (wasAir && y > waterline()) {
         wasAir = false;
