@@ -10,6 +10,34 @@ type Point = [x: number, y: number];
 const reduced = matchMedia("(prefers-reduced-motion: reduce)").matches;
 const rand = (a: number, b: number) => a + Math.random() * (b - a);
 
+// ---------- saved state ----------
+// The page picks up where it was left (saved in localStorage; see the end of this script): the sea clock and
+// whether the sea is paused, a day/night flip, the weather, the windows (closed, dragged) and the fish, plants
+// and food. Everything in the sea keys off the sea clock, so carrying it on makes the rest simply continue.
+// Positions are kept as fractions of the page (x of its width; world y of its height, like the scene) so a
+// different window size still lines up.
+const STATE_KEY = "aqua-state";
+interface SavedState {
+  v: 1;
+  sea: number;
+  paused: boolean;
+  flipped: { night: number; clockNight: boolean } | null;
+  weather: { level: number; target: number; storm: boolean };
+  windows: { closed: boolean; dx: number; dy: number }[];
+  // x, y, vx, vy, facing, plumpness (null when the fish was never placed)
+  fish: ([x: number, y: number, vx: number, vy: number, face: number, fed: number] | null)[];
+  plants: Plant[];
+  pellets: Pellet[];
+}
+const saved = ((): SavedState | null => {
+  try {
+    const state = JSON.parse(localStorage.getItem(STATE_KEY) ?? "null") as SavedState | null;
+    return state?.v === 1 ? state : null;
+  } catch {
+    return null;
+  }
+})();
+
 // ---------- sound ----------
 // CC0 recordings (/assets/sound, see CREDITS.md) plus a few synthesized voices, through ./sound:
 // `ui` sounds sit on the glass, `air` ones above the water and `water` ones in the sea. Where the view is
@@ -134,9 +162,14 @@ const io = new IntersectionObserver((entries) => {
 }, { threshold: 0.15 });
 document.querySelectorAll(".reveal").forEach((el) => io.observe(el));
 
-// draggable windows (mouse only; touch keeps scrolling)
+// draggable windows (mouse only; touch keeps scrolling), back where they were dragged to before
 let z = 1;
-for (const win of document.querySelectorAll<HTMLElement>(".xp")) {
+document.querySelectorAll<HTMLElement>(".xp").forEach((win, i) => {
+  const was = saved?.windows[i];
+  if (was) {
+    win.style.setProperty("--dx", `${was.dx}px`);
+    win.style.setProperty("--dy", `${was.dy}px`);
+  }
   const bar = win.querySelector<HTMLElement>(".xp-title")!;
   let start: { x: number; y: number; dx: number; dy: number } | null = null;
   bar.addEventListener("pointerdown", (e) => {
@@ -153,7 +186,7 @@ for (const win of document.querySelectorAll<HTMLElement>(".xp")) {
   });
   const end = () => { start = null; win.classList.remove("dragging"); };
   bar.addEventListener("pointerup", end); bar.addEventListener("pointercancel", end);
-}
+});
 
 // Ordered dither for the XP windows: the background's 8×8 Bayer quantiser as an SVG filter, with the same
 // 3 css px threshold cells. Colours are quantised per device pixel without pixelating, so text stays readable.
@@ -222,7 +255,7 @@ const smooth = (a: number, b: number, x: number) => { const k = Math.min(1, Math
 // ---------- sea clock ----------
 // Everything in the sea (fish, food, plants, splashes, day and night, sinking window bubbles) runs on this
 // clock, which skips the time the sea spent frozen by the media player's pause button.
-let seaFrozenAt: number | null = null, seaLost = 0;
+let seaFrozenAt: number | null = null, seaLost = saved ? performance.now() - saved.sea : 0;
 const seaNow = () => (seaFrozenAt ?? performance.now()) - seaLost;
 
 // ---------- screensaver ----------
@@ -290,13 +323,13 @@ const clockNight = () => {
   return 1 - (h - 5.5) / 1.5;
 };
 // a click's choice, and which side of the day the clock was on then
-let flipped: { night: number; clockNight: boolean } | null = null;
+let flipped: { night: number; clockNight: boolean } | null = saved?.flipped ?? null;
 const nightTarget = () => {
   const clock = clockNight();
   if (flipped && clock >= 0.5 !== flipped.clockNight) flipped = null;
   return flipped ? flipped.night : clock;
 };
-let night = clockNight(), nightClock = seaNow();
+let night = nightTarget(), nightClock = seaNow();
 const nightLevel = () => {
   const now = seaNow(), step = (now - nightClock) / 3500, target = nightTarget();
   nightClock = now;
@@ -368,16 +401,24 @@ const rainLevel = () => {
 };
 {
   const forced = new URLSearchParams(location.search).has("rain");
-  const cycle = (wait: number): ReturnType<typeof setTimeout> => setTimeout(() => {
+  const clearIn = (wait: number) => setTimeout(() => {
+    weather.target = 0;
+    weather.storm = false;
+    cycle(rand(120, 300) * 1000);
+  }, wait);
+  const cycle = (wait: number) => setTimeout(() => {
     weather.storm = forced || Math.random() < 0.35;
     weather.target = weather.storm ? 1 : rand(0.45, 0.75);
-    setTimeout(() => {
-      weather.target = 0;
-      weather.storm = false;
-      cycle(rand(120, 300) * 1000);
-    }, rand(50, 110) * 1000);
+    clearIn(rand(50, 110) * 1000);
   }, wait);
-  cycle(forced ? 300 : rand(40, 80) * 1000);
+  // a shower still falling when the page was left goes on for a while
+  if (!forced && saved && saved.weather.target > 0) {
+    Object.assign(weather, saved.weather);
+    clearIn(rand(20, 60) * 1000);
+  } else {
+    if (saved) weather.level = saved.weather.level;
+    cycle(forced ? 300 : rand(40, 80) * 1000);
+  }
 }
 // night and rain for the CSS (the avatar orb glows at night, rain runs down its glass)
 {
@@ -1429,21 +1470,25 @@ if (glass && !reduced) {
     requestAnimationFrame(step);
   };
 
-  // keyboard: the click came from Enter/Space (detail 0), so focus follows the window to the dock and back
-  const close = (win: HTMLElement, keyboard: boolean) => {
+  // keyboard: the click came from Enter/Space (detail 0), so focus follows the window to the dock and back;
+  // already: it was closed when the page was left, so it starts out in the dock
+  const close = (win: HTMLElement, keyboard: boolean, already = false) => {
     if (win.dataset.closed) return; // a second click during the shrink
     win.dataset.closed = "1";
     const title = win.querySelector(".xp-title .t")!.textContent, icon = win.querySelector(".xp-title .icon")!.textContent;
     const r = win.getBoundingClientRect(), cx = r.left + r.width / 2, cy = r.top + r.height / 2;
-    // the window whisks shut and a bubble wobbles into being (rising fizz underwater, a soft bloop either way)
-    sound?.play("ui-minimize-001", { x: cx, gain: 0.25 });
-    if (!reduced) {
-      sound?.bubble({ x: cx, f: 260, gain: 0.22, bus: "ui", delay: 0.14, wet: 0.2 });
-      if (cy > waterline()) sound?.play("bubble-form", { x: cx, gain: 0.12, bus: "water", delay: 0.18 });
+    if (already) win.classList.add("closed");
+    else {
+      // the window whisks shut and a bubble wobbles into being (rising fizz underwater, a soft bloop either way)
+      sound?.play("ui-minimize-001", { x: cx, gain: 0.25 });
+      if (!reduced) {
+        sound?.bubble({ x: cx, f: 260, gain: 0.22, bus: "ui", delay: 0.14, wet: 0.2 });
+        if (cy > waterline()) sound?.play("bubble-form", { x: cx, gain: 0.12, bus: "water", delay: 0.18 });
+      }
+      // script animations outrank the reveal animation, which otherwise holds opacity at 1
+      const shrink = win.animate([{ scale: 1, opacity: 1 }, { scale: 0.1, opacity: 0 }], { duration: reduced ? 0 : 320, easing: "cubic-bezier(.5, 0, .75, 0)", fill: "forwards" });
+      shrink.finished.then(() => { win.classList.add("closed"); shrink.cancel(); });
     }
-    // script animations outrank the reveal animation, which otherwise holds opacity at 1
-    const shrink = win.animate([{ scale: 1, opacity: 1 }, { scale: 0.1, opacity: 0 }], { duration: reduced ? 0 : 320, easing: "cubic-bezier(.5, 0, .75, 0)", fill: "forwards" });
-    shrink.finished.then(() => { win.classList.add("closed"); shrink.cancel(); });
 
     const btn = document.createElement("button");
     btn.type = "button";
@@ -1451,7 +1496,7 @@ if (glass && !reduced) {
     btn.setAttribute("aria-label", `Reopen ${title}`);
     btn.innerHTML = `<span class="icon">${icon}</span>`;
     dock.append(btn);
-    if (!reduced) btn.animate(SLOT, SLIDE);
+    if (!reduced && !already) btn.animate(SLOT, SLIDE);
     const arrived = () => {
       btn.classList.remove("arriving");
       const b = btn.getBoundingClientRect();
@@ -1459,8 +1504,9 @@ if (glass && !reduced) {
       if (!reduced) btn.animate([{ scale: 0.8 }, { scale: 1 }], { duration: 300, easing: SPRING });
       if (keyboard) btn.focus();
     };
-    if (reduced) arrived();
-    else {
+    // (a window that was already closed is simply in the dock)
+    if (!already && reduced) arrived();
+    else if (!already) {
       btn.classList.add("arriving");
       sinkTo(btn, icon, cx, cy, arrived);
     }
@@ -1483,28 +1529,32 @@ if (glass && !reduced) {
     });
   };
   for (const x of document.querySelectorAll<HTMLElement>(".xp-close")) x.addEventListener("click", (e) => close(x.closest<HTMLElement>(".xp")!, e.detail === 0));
+  const wins = document.querySelectorAll<HTMLElement>(".xp");
+  saved?.windows.forEach((w, i) => { if (w.closed && wins[i]) close(wins[i], false, true); });
 }
 
 // The media player's pause button freezes the whole sea: the shader clock and ripples (glass), everything on
 // the sea clock, and all CSS animations; play picks up exactly where it stopped.
 {
   const btn = document.querySelector<HTMLButtonElement>("[data-pause]")!, glyph = btn.querySelector(".icon")!;
-  btn.addEventListener("click", () => {
-    const freeze = seaFrozenAt === null;
-    if (seaFrozenAt === null) seaFrozenAt = performance.now();
+  // quiet: no switch sound (a sea that was paused when the page was left stays paused)
+  const setFrozen = (freeze: boolean, quiet = false) => {
+    if (freeze) seaFrozenAt = performance.now();
     else {
-      seaLost += performance.now() - seaFrozenAt;
+      seaLost += performance.now() - seaFrozenAt!;
       seaFrozenAt = null;
     }
     glass?.freeze(freeze);
     // a switch, and the ambience tape-stops (or spins back up)
-    sound?.play("ui-switch-002", { gain: 0.3, rate: freeze ? 1 : 1.12 });
+    if (!quiet) sound?.play("ui-switch-002", { gain: 0.3, rate: freeze ? 1 : 1.12 });
     sound?.freeze(freeze);
     document.documentElement.classList.toggle("sea-frozen", freeze);
     glyph.textContent = freeze ? "play_arrow" : "pause";
     btn.setAttribute("aria-pressed", String(freeze));
     btn.setAttribute("aria-label", freeze ? "Play the sea" : "Pause the sea");
-  });
+  };
+  btn.addEventListener("click", () => setFrozen(seaFrozenAt === null));
+  if (saved?.paused) setFrozen(true, true);
 }
 
 // The media player's speaker button (or M) turns the sound on and off, and hovering it slides out a volume
@@ -1570,4 +1620,46 @@ if (sound) {
     sound.bed("bed-rain", 0.45 * smooth(0, 0.45, R) * (1 - 0.5 * under));
     sound.bed("bed-storm", 0.5 * smooth(0.55, 1, R) * (1 - 0.5 * under));
   }, 100);
+}
+
+// ---------- saved state: the sea, and saving ----------
+// (The fish, plants and food come back here, before the first frame; the rest came back where it's set up.)
+if (saved) {
+  const W = innerWidth, V = innerHeight;
+  saved.fish.forEach((was, i) => {
+    const f = SCHOOL[i];
+    if (!was || !f) return;
+    const [x, y, vx, vy, face, fed] = was;
+    Object.assign(f, { x: x * W, y: y * V, vx: vx * W, vy: vy * V, face, fed, size: f.w * (1 + fed) });
+  });
+  for (const p of saved.plants.slice(0, MAX_PLANTS)) plants.push({ ...p, x: p.x * W });
+  for (const p of saved.pellets.slice(-MAX_PELLETS)) pellets.push({ ...p, x: p.x * W, y: p.y * V, vx: p.vx * W, vy: p.vy * V });
+}
+{
+  const save = () => {
+    const W = innerWidth, V = innerHeight;
+    const state: SavedState = {
+      v: 1,
+      sea: seaNow(),
+      paused: seaFrozenAt !== null,
+      flipped,
+      weather: { level: weather.level, target: weather.target, storm: weather.storm },
+      windows: [...document.querySelectorAll<HTMLElement>(".xp")].map((w) => ({
+        closed: w.dataset.closed === "1",
+        dx: parseFloat(w.style.getPropertyValue("--dx")) || 0,
+        dy: parseFloat(w.style.getPropertyValue("--dy")) || 0,
+      })),
+      fish: SCHOOL.map((f) => (f.x === null ? null : [f.x / W, f.y / V, f.vx / W, f.vy / V, f.face, f.fed])),
+      plants: plants.map((p) => ({ ...p, x: p.x / W })),
+      pellets: pellets.map((p) => ({ ...p, x: p.x / W, y: p.y / V, vx: p.vx / W, vy: p.vy / V })),
+    };
+    try {
+      localStorage.setItem(STATE_KEY, JSON.stringify(state));
+    } catch {
+      // storage full or off: the page just starts fresh next time
+    }
+  };
+  setInterval(save, 5000);
+  window.addEventListener("pagehide", save);
+  document.addEventListener("visibilitychange", () => { if (document.hidden) save(); });
 }
