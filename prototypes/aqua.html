@@ -1261,8 +1261,10 @@ if (glass && !reduced) {
   const SLIDE = { duration: 450, easing: "cubic-bezier(.3, 0, .2, 1)" };
 
   // Sinks from (x, y) into `slot` (an invisible dock button holding its place): it sinks against water drag
-  // at its own pace, wanders on a few slow random sways, is steered toward the slot more and more as it
-  // descends, and settles in on a soft spring, shrinking to dock size on the way. It moves in the scene's
+  // at its own pace, wanders on a few slow random sways, is steered toward the slot more and more as it nears
+  // the dock's height, and settles in on a soft spring, shrinking to dock size on the way. Everything keys off
+  // the distance to the slot (not how far it has come), so a bubble that starts below the dock or gets
+  // scrolled around still homes in instead of hovering beside it. It moves in the scene's
   // world coordinates, so scrolling carries it along with the water, while the slot stays put on screen
   // (re-read every frame, so the bubble also lands right while the dock shifts); far from the slot after a
   // scroll, it sinks faster to catch up.
@@ -1276,40 +1278,51 @@ if (glass && !reduced) {
     el.animate([{ scale: 0 }, { scale: 1 }], { duration: 300, easing: SPRING });
     const sink = rand(120, 170); // terminal sinking speed, px/s
     const sways = Array.from({ length: 3 }, () => ({ a: rand(25, 60), f: rand(0.7, 2.4), p: rand(0, 6.3) }));
-    const t0 = performance.now(), wy0 = y + camera();
-    let wy = wy0, vx = rand(-20, 20), vy = -30, last = t0, wasAir = y < waterline();
+    const t0 = performance.now();
+    let wy = y + camera(), vx = rand(-20, 20), vy = -30, last = t0, wasAir = y < waterline();
+    // once within reach the bubble rides with the slot on screen: a spring pulls its offset to 0, so
+    // scrolling can't knock it off the landing
+    let near = null;
     const step = (now) => {
       const dt = Math.min(0.05, (now - last) / 1000), t = (now - t0) / 1000, cam = camera();
       last = now;
       // the slot is on screen; in world coordinates it moves with the scroll
-      const r = slot.getBoundingClientRect(), tx = r.left + r.width / 2, ty = r.top + r.height / 2 + cam;
-      const dist = Math.hypot(tx - x, ty - wy), progress = Math.min(1, Math.max(0, (wy - wy0) / Math.max(1, ty - wy0)));
-      // wander, fading out as the bubble gets close
-      let ax = 0;
-      for (const s of sways) ax += s.a * Math.sin(t * s.f + s.p);
-      ax *= 1 - smooth(0.6, 1, progress);
-      let ay;
-      if (dist > 70) {
-        // drag toward the sinking speed (rising if it's below the slot), faster when far behind after a scroll
-        ay = (Math.sign(ty - wy) * (sink + Math.max(0, dist - 400) * 0.6) - vy) * 1.5;
-        const steer = smooth(0.15, 0.85, progress);
-        ax += steer * (2.5 * (tx - x) - 2 * vx);
+      const r = slot.getBoundingClientRect(), tx = r.left + r.width / 2, sty = r.top + r.height / 2, ty = sty + cam;
+      let dist = Math.hypot(tx - x, ty - wy);
+      if (!near && dist <= 70) near = { ox: x - tx, oy: wy - ty };
+      if (near) {
+        vx += (-7 * near.ox - 4.5 * vx) * dt;
+        vy += (-7 * near.oy - 4.5 * vy) * dt;
+        near.ox += vx * dt;
+        near.oy += vy * dt;
+        x = tx + near.ox;
+        y = sty + near.oy;
+        wy = y + cam;
+        dist = Math.hypot(near.ox, near.oy);
       } else {
-        // close: a soft spring settles it into the slot
-        ax += 7 * (tx - x) - 4.5 * vx;
-        ay = 7 * (ty - wy) - 4.5 * vy;
+        let ax = 0;
+        // wander, fading out as it gets close
+        for (const s of sways) ax += s.a * Math.sin(t * s.f + s.p);
+        ax *= smooth(60, 250, dist);
+        // drag toward the sinking speed (rising if it's below the slot; faster when far behind after a scroll),
+        // easing off near the dock's height so a bubble still off to the side hovers there while it's steered in
+        const speed = sink + Math.max(0, dist - 400) * 0.6;
+        const ay = (Math.max(-speed, Math.min(speed, (ty - wy) * 2.5)) - vy) * 1.5;
+        // steer sideways harder the nearer it is to the dock's height
+        ax += (1 - smooth(60, 450, Math.abs(ty - wy))) * (2.5 * (tx - x) - 2 * vx);
+        vx += ax * dt;
+        vy += ay * dt;
+        x += vx * dt;
+        wy += vy * dt;
+        y = wy - cam;
       }
-      vx += ax * dt;
-      vy += ay * dt;
-      x += vx * dt;
-      wy += vy * dt;
-      y = wy - cam;
-      el.style.transform = `translate(${x.toFixed(1)}px, ${y.toFixed(1)}px) scale(${(1 - progress * (1 - r.width / 64)).toFixed(3)})`;
+      const shrink = 1 - smooth(0, 350, dist); // to dock size over the last stretch
+      el.style.transform = `translate(${x.toFixed(1)}px, ${y.toFixed(1)}px) scale(${(1 - shrink * (1 - r.width / 64)).toFixed(3)})`;
       if (wasAir && y > waterline()) {
         wasAir = false;
         if (glass) splash(x, waterline(), 0.5);
       }
-      if ((dist < 1.5 && Math.hypot(vx, vy) < 15) || t > 12) {
+      if ((near && dist < 3 && Math.hypot(vx, vy) < 30) || t > 12) {
         el.remove();
         done();
         return;
