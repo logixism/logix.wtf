@@ -335,6 +335,10 @@ html.screensaver .desk, html.screensaver .dock { opacity: 0; pointer-events: non
 html.screensaver, html.screensaver * { cursor: none !important; }
 /* the media player's pause button freezes the sea (script); every CSS animation holds still with it */
 html.sea-frozen *, html.sea-frozen *::before, html.sea-frozen *::after { animation-play-state: paused !important; }
+/* ...except the page's own pop-ins: what scrolls into view (or is on screen when a paused page loads) still
+   appears; a window's drift stays still */
+html.sea-frozen .reveal.in { animation-play-state: running !important; }
+html.sea-frozen .xp.reveal.in { animation-play-state: running, paused, paused !important; }
 .lcd {
   position: relative; flex: 1; min-width: 0; display: flex; align-items: center; gap: 12px; padding: 8px 14px 8px 8px; border-radius: 10px; overflow: hidden;
   background: linear-gradient(180deg, #f6fcff, #dceefb 55%, #cae3f6);
