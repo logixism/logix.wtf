@@ -11,7 +11,8 @@ uniform vec2 u_res;
 uniform float u_time;
 uniform vec2 u_mouse;
 uniform float u_scroll;
-uniform vec4 u_burst[8];
+uniform vec4 u_burst[8]; // xy: where it started in scene (world) px, z: start time, w: on
+uniform float u_cam;     // px the scene has scrolled (see the camera option)
 
 float hash11(float p){ p=fract(p*.1031); p*=p+33.33; p*=p+p; return fract(p); }
 float hash21(vec2 p){ vec3 p3=fract(vec3(p.xyx)*.1031); p3+=dot(p3,p3.yzx+33.33); return fract((p3.x+p3.y)*p3.z); }
@@ -70,7 +71,7 @@ vec2 bubbles(vec2 p, float t, float cell, float speed, float density, float rmin
   return acc;
 }
 
-// Click-spawned bubble bursts.
+// Click-spawned bubble bursts; they live in the scene, so they scroll with it.
 vec2 bursts(vec2 p){
   vec2 acc = vec2(0);
   for(int k=0;k<8;k++){
@@ -82,7 +83,7 @@ vec2 bursts(vec2 p){
       float fj = float(j);
       vec2 h = hash22(vec2(fj, b.z*7.13));
       float r = 3.+h.y*h.y*12.;
-      vec2 c = b.xy + vec2((h.x-.5)*90.*sqrt(age) + sin(age*4.+fj)*4., -age*(50.+h.y*110.) - 10.*fj/14.);
+      vec2 c = b.xy - vec2(0., u_cam) + vec2((h.x-.5)*90.*sqrt(age) + sin(age*4.+fj)*4., -age*(50.+h.y*110.) - 10.*fj/14.);
       vec2 v = (p-c)/r;
       if(dot(v,v) > 4.) continue;
       acc += bubbleShade(v, 1.4/r) * fade;
@@ -368,8 +369,10 @@ function program(gl, fs) {
 }
 
 // `uniforms` maps extra float uniform names (declared by `scene`) to per-frame getters.
+// `camera()` returns the px the scene has scrolled; ripples and bubble clouds follow it (default: they stay put
+// on screen).
 // `ripples` enables a pointer-driven wave simulation the scene reads via rippleGrad(p):
-// { camera?: () => px the scene has scrolled (ripples follow it), active?: (x, y) => bool }.
+// { active?: (x, y) => bool }.
 // `dither` turns the low-res scene into deliberate pixel art: { size: css px per scene pixel (snapped to whole
 // device px), levels: colours per channel }. Scene pixels are drawn crisp and ordered-dithered; glass still
 // frosts the scene smoothly. It replaces sceneScale.
@@ -378,7 +381,7 @@ function program(gl, fs) {
 // `clickBubbles(x, y)` decides whether a click there releases bubbles (default: everywhere).
 // Returns { ripple(x, y, strength?), burst(x, y) }: kick the ripple field (a no-op without ripples) or release
 // a cloud of rising bubbles, as a click does; returns undefined without WebGL2.
-export function createAquaGlass({ canvas, scene, look = {}, kinds = {}, sceneScale = 0.5, uniforms = {}, ripples = null, dither = null, sprites = null, clickBubbles = null }) {
+export function createAquaGlass({ canvas, scene, look = {}, kinds = {}, sceneScale = 0.5, uniforms = {}, camera = () => 0, ripples = null, dither = null, sprites = null, clickBubbles = null }) {
   const gl = canvas.getContext("webgl2", { antialias: false, alpha: false, powerPreference: "high-performance" });
   if (!gl) {
     document.documentElement.classList.add("no-webgl");
@@ -490,8 +493,10 @@ export function createAquaGlass({ canvas, scene, look = {}, kinds = {}, sceneSca
   const burstData = new Float32Array(32);
   let burstIdx = 0;
   let time = 0;
+  // bursts are stored in scene coordinates (screen y + camera) so they scroll with the scene
+  const addBurst = (x, y) => burstData.set([x, y + camera(), time, 1], (burstIdx++ % 8) * 4);
   window.addEventListener("pointerdown", (e) => {
-    if (!clickBubbles || clickBubbles(e.clientX, e.clientY)) burstData.set([e.clientX, e.clientY, time, 1], (burstIdx++ % 8) * 4);
+    if (!clickBubbles || clickBubbles(e.clientX, e.clientY)) addBurst(e.clientX, e.clientY);
     if (rip && (!rip.active || rip.active(e.clientX, e.clientY))) kick = [e.clientX, e.clientY, 1.4];
   });
 
@@ -528,8 +533,8 @@ export function createAquaGlass({ canvas, scene, look = {}, kinds = {}, sceneSca
     }
 
     // Ripple pass: drops follow the raw pointer; the field shifts with the scene camera.
+    const cam = camera();
     if (rip) {
-      const cam = rip.camera ? rip.camera() : 0;
       const shift = -(cam - lastCam) / cssH;
       lastCam = cam;
       let seg = [-1e4, -1e4, -1e4, -1e4], strength = 0, radius = 10;
@@ -590,6 +595,7 @@ export function createAquaGlass({ canvas, scene, look = {}, kinds = {}, sceneSca
     gl.uniform2f(sl.u_mouse, mx, my);
     gl.uniform1f(sl.u_scroll, window.scrollY);
     gl.uniform4fv(sl.u_burst, burstData);
+    gl.uniform1f(sl.u_cam, cam);
     for (const name in uniforms) gl.uniform1f(sl[name], uniforms[name]());
     gl.uniform1i(sl.u_ripple, 1);
     gl.uniform1f(sl.u_rippleOn, rip ? 1 : 0);
@@ -631,8 +637,6 @@ export function createAquaGlass({ canvas, scene, look = {}, kinds = {}, sceneSca
     ripple(x, y, strength = 1.4) {
       if (rip) kick = [x, y, strength];
     },
-    burst(x, y) {
-      burstData.set([x, y, time, 1], (burstIdx++ % 8) * 4);
-    },
+    burst: addBurst,
   };
 }

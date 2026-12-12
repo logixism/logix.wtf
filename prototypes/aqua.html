@@ -1218,8 +1218,10 @@ const glass = createAquaGlass({
   sprites: drawFish,
   // 3 css px scene pixels, ordered-dithered to 8 levels per channel
   dither: { size: 3, levels: 8 },
-  // ripples only start below the waterline (shader WL = V*.86, camera = progress*V*.95)
-  ripples: { camera, active: (x, y) => y > waterline() + 4 },
+  // ripples and bubble clouds live in the scene, which scrolls by camera() (shader: progress*V*.95)
+  camera,
+  // ripples only start below the waterline (shader WL = V*.86)
+  ripples: { active: (x, y) => y > waterline() + 4 },
   // above the water a click sprinkles fish food instead (see dropFood)
   clickBubbles: (x, y) => y > waterline(),
 });
