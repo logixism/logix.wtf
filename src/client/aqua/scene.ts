@@ -5,6 +5,7 @@ uniform float u_progress;
 uniform float u_night; // 0 = day, 1 = night; the script eases it when the sun or moon is clicked
 uniform float u_rain;  // 0 = clear, 1 = storm (see the weather section)
 uniform float u_flash; // lightning, 0..~.6
+uniform float u_rainbow; // the rainbow after a storm, 0..1
 
 float hillY(float x, float k, float V){
   float base = V*(.5 + k*.1);
@@ -91,6 +92,20 @@ vec3 scene(vec2 p){
     float cover = smoothstep(.55 - .22*R, .8 - .22*R, cl) * mix(smoothstep(V*.2, V*.42, w.y), 1., R) * (1. - smoothstep(V*.42, V*.58, w.y));
     col = mix(col, cloudCol, cover * (.85 + .1*R) * (1. - dark*.45));
     col += vec3(.8,.85,1.) * F * (.3 + .5*cover);
+    // a rainbow after a storm: an arc about a centre below the hills, on the side away from the sun, red
+    // outside to violet inside, the sky a little lighter within it, and a faint second bow outside with its
+    // colours the other way round (the hills, drawn after, hide its feet)
+    if (u_rainbow > 0.) {
+      vec2 rc = vec2(u_res.x*.3, V*.98);
+      float rd = length(w - rc), R1 = V*.75, bw = V*.09, R2 = R1*1.25, bw2 = bw*1.4;
+      float k1 = (R1 - rd)/bw, k2 = (rd - (R2 - bw2))/bw2;
+      vec3 bow1 = clamp(abs(mod(k1*.78*6. + vec3(0.,4.,2.), 6.) - 3.) - 1., 0., 1.);
+      vec3 bow2 = clamp(abs(mod(k2*.78*6. + vec3(0.,4.,2.), 6.) - 3.) - 1., 0., 1.);
+      float m1 = smoothstep(0., .18, k1) * smoothstep(1., .82, k1), m2 = smoothstep(0., .2, k2) * smoothstep(1., .8, k2);
+      col = mix(col, mix(col, bow1, .75), m1 * u_rainbow * .85);
+      col = mix(col, mix(col, bow2, .6), m2 * u_rainbow * .32);
+      col += vec3(.05,.06,.07) * u_rainbow * smoothstep(R1 - bw*.5, R1*.55, rd) * step(rd, R1 - bw);
+    }
     // twinkling stars: a few by day, a sky full by night
     vec2 g = w / 58.; vec2 id = floor(g); vec2 f = (fract(g) - .5) * 58.;
     float r = hash21(id);

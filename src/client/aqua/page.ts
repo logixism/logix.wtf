@@ -445,6 +445,22 @@ const rainLevel = () => {
     cycle(forced ? 300 : rand(40, 80) * 1000);
   }
 }
+// When rain heavier than 0.6 clears in the daytime a rainbow fades in over the hills, stays a while and fades
+// over RAINBOW_MS; it goes sooner if the rain comes back or night falls. ?rainbow shows one right away.
+const RAINBOW_MS = 60000;
+let rainbowArmed = false, rainbowAt = new URLSearchParams(location.search).has("rainbow") ? seaNow() : -Infinity;
+const rainbowLevel = () => {
+  const now = seaNow(), R = weather.level;
+  if (R > 0.6) rainbowArmed = true;
+  else if (rainbowArmed && R < 0.25 && night < 0.35) {
+    rainbowArmed = false;
+    rainbowAt = now;
+  }
+  const a = (now - rainbowAt) / RAINBOW_MS;
+  if (a < 0 || a > 1) return 0;
+  // in over the first tenth, out over the last quarter
+  return smooth(0, 0.1, a) * (1 - smooth(0.75, 1, a)) * (1 - smooth(0.25, 0.5, R)) * (1 - smooth(0.3, 0.5, night));
+};
 // night and rain for the CSS (the avatar orb glows at night, rain runs down its glass)
 {
   const root = document.documentElement.style;
@@ -1598,6 +1614,77 @@ const drawGuest = (ctx: CanvasRenderingContext2D, layer: "back" | "front", now: 
   }
 };
 
+// ---------- crab ----------
+// A crab lives on the sea floor. It scuttles sideways in short bursts (legs stepping, a little bob) and stops
+// to look about; food that reaches the sand draws it over to snap it up; and when the pointer comes near it
+// runs for the nearest plant and hides behind it a while (with none in reach, it just runs). The two frames
+// are the underwater crab from malekith97's "Crab" (CC0, see /assets/fish/CREDITS.md), facing out of the tank.
+const CRAB = [1, 2].map((n) => {
+  const img = new Image();
+  img.src = `/assets/fish/crab-${n}.png`;
+  return img;
+});
+const CRAB_W = 44, CRAB_SPOOK = 110;
+// x (screen px) and vx; goal the x it's making for (null: standing) at speed (px/s); restUntil when it next
+// wanders (sea clock ms); hideUntil while it shelters behind a plant; walked (px, steps its legs); snapAt its
+// last bite
+const crab = { x: rand(0.15, 0.85) * innerWidth, vx: 0, goal: null as number | null, speed: 50, restUntil: 0, hideUntil: 0, walked: 0, snapAt: -Infinity };
+const drawCrab = (ctx: CanvasRenderingContext2D, now: number, dt: number, cam: number, W: number) => {
+  const c = crab, hiding = now < c.hideUntil;
+  // the pointer near it: off to the nearest plant to hide (or keep hiding), else just away
+  if (pointer && Math.hypot(pointer.x - c.x, pointer.y + cam - (floorAt(c.x) - 15)) < CRAB_SPOOK) {
+    if (!hiding) {
+      let near = 400, spot: number | null = null;
+      for (const p of plants) if (Math.abs(p.x - c.x) < near) { near = Math.abs(p.x - c.x); spot = p.x; }
+      c.goal = spot ?? c.x + Math.sign(c.x - pointer.x || 1) * rand(120, 200);
+      c.speed = 160;
+    }
+    c.hideUntil = now + rand(3000, 5000);
+  } else if (!hiding) {
+    // food on the sand (or about to land on it) draws it over; else now and then it wanders off a bit
+    let food: Pellet | null = null, best = 320;
+    for (const p of pellets) {
+      if (p.air || (p.landed === null && p.y < floorAt(p.x) - 40)) continue;
+      const d = Math.abs(p.x - c.x);
+      if (d < best) { best = d; food = p; }
+    }
+    if (food) {
+      c.goal = food.x;
+      c.speed = 90;
+      if (best < 10 && food.landed !== null) {
+        pellets.splice(pellets.indexOf(food), 1);
+        c.snapAt = now;
+        sound?.play("crunch", { x: c.x, gain: 0.14 * heard(floorAt(c.x)), rate: rand(1.7, 2.1), bus: "water" });
+      }
+    } else if (c.goal === null && now > c.restUntil) {
+      c.goal = Math.max(30, Math.min(W - 30, c.x + rand(60, 220) * (Math.random() < 0.5 ? -1 : 1)));
+      c.speed = 45;
+    }
+  }
+  let want = 0;
+  if (c.goal !== null) {
+    const dx = c.goal - c.x;
+    if (Math.abs(dx) < 2) {
+      c.goal = null;
+      c.restUntil = now + rand(1500, 5000);
+    } else want = Math.sign(dx) * Math.min(c.speed * speedScale, Math.abs(dx) * 4);
+  }
+  c.vx += (want - c.vx) * Math.min(1, dt * 8);
+  c.x = Math.max(20, Math.min(W - 20, c.x + c.vx * dt));
+  c.walked += Math.abs(c.vx) * dt;
+  // legs step as it walks, with a little bob; it presses down into the sand while hiding; a bite is a quick
+  // squash and stretch
+  const moving = Math.abs(c.vx) > 3, img = CRAB[moving ? ((c.walked / 7) | 0) % 2 : 0];
+  if (!img.naturalWidth) return;
+  const h = (CRAB_W * img.naturalHeight) / img.naturalWidth, k = (now - c.snapAt) / 300, snap = k < 1 ? Math.sin(Math.PI * k) : 0;
+  const y = floorAt(c.x) - cam + 2 + (now < c.hideUntil && !moving ? 5 : 0) - (moving ? Math.abs(Math.sin(c.walked * 0.45)) * 2 : 0);
+  ctx.save();
+  ctx.translate(c.x, y);
+  ctx.scale(1 - 0.08 * snap, 1 + 0.15 * snap);
+  ctx.drawImage(img, -CRAB_W / 2, -h, CRAB_W, h);
+  ctx.restore();
+};
+
 // ---------- fry ----------
 // A well-fed fish (plumped up to BROOD_FED) has a brood now and then, at most once every BROOD_GAP: a few
 // tiny fry drop from its belly, tumbling as they sink for DROP_MS, then right themselves and swim, keeping
@@ -1746,6 +1833,8 @@ const drawFish = (ctx: CanvasRenderingContext2D) => {
   const crowd = plants.length, excess = Math.max(0, crowd - PLANT_ROOM);
   if (!excess) for (const p of plants) p.size = Math.min(1, p.size + REGROW * dt);
   drawGuest(ctx, "back", now, t, dt, cam, V, W);
+  // (the crab before the plants, so it can hide behind them)
+  drawCrab(ctx, now, dt, cam, W);
   for (const p of plants) drawPlant(ctx, p, t, now, cam);
   const grace = excess ? Math.max(3000, 12000 - excess * 1000) : 15000;
   const grazeRate = excess ? 0.1 * (1 + excess / 3) : 0.02, bite = excess ? 0.25 * (1 + excess / 6) : 0.15;
@@ -1939,7 +2028,7 @@ const drawFish = (ctx: CanvasRenderingContext2D) => {
 const glass: AquaGlass | undefined = createAquaGlass({
   canvas: document.querySelector<HTMLCanvasElement>("#gl")!,
   scene,
-  uniforms: { u_progress: progress, u_night: nightLevel, u_rain: rainLevel, u_flash: flashLevel },
+  uniforms: { u_progress: progress, u_night: nightLevel, u_rain: rainLevel, u_flash: flashLevel, u_rainbow: rainbowLevel },
   sprites: drawFish,
   // 3 css px scene pixels, ordered-dithered to 8 levels per channel
   dither: { size: 3, levels: 8 },
