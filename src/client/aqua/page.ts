@@ -1362,7 +1362,9 @@ if (glass && !reduced) {
   // scrolled around still homes in instead of hovering beside it. It moves in the scene's
   // world coordinates, so scrolling carries it along with the water, while the slot stays put on screen
   // (re-read every frame, so the bubble also lands right while the dock shifts); far from the slot after a
-  // scroll, it sinks faster to catch up.
+  // scroll, it sinks faster to catch up. It's the page's doing, not the sea's, so it runs on the page's clock:
+  // on the sea clock a bubble sent off while the sea is paused would never land, leaving its window (the
+  // media player, with the play button) closed for good.
   const sinkTo = (slot: HTMLElement, icon: string, x: number, y: number, done: () => void) => {
     const el = document.createElement("i");
     el.className = "float-bubble";
@@ -1373,13 +1375,13 @@ if (glass && !reduced) {
     el.animate([{ scale: 0 }, { scale: 1 }], { duration: 300, easing: SPRING });
     const sink = rand(120, 170); // terminal sinking speed, px/s
     const sways = Array.from({ length: 3 }, () => ({ a: rand(25, 60), f: rand(0.7, 2.4), p: rand(0, 6.3) }));
-    const t0 = seaNow();
+    const t0 = performance.now();
     let wy = y + camera(), vx = rand(-20, 20), vy = -30, last = t0, wasAir = y < waterline();
     // once within reach the bubble rides with the slot on screen: a spring pulls its offset to 0, so
     // scrolling can't knock it off the landing
     let near: { ox: number; oy: number } | null = null;
     const step = (): void => {
-      const now = seaNow(), dt = Math.min(0.05, (now - last) / 1000), t = (now - t0) / 1000, cam = camera();
+      const now = performance.now(), dt = Math.min(0.05, (now - last) / 1000), t = (now - t0) / 1000, cam = camera();
       last = now;
       // the slot is on screen; in world coordinates it moves with the scroll
       const r = slot.getBoundingClientRect(), tx = r.left + r.width / 2, sty = r.top + r.height / 2, ty = sty + cam;
