@@ -221,7 +221,7 @@ html[data-activity="idle"] .lcd-link { display: none; }
 .lcd:has(.lcd-link:hover) { background: linear-gradient(180deg, #fff, #e6f4fe 55%, #d3e9fa); }
 .lcd:has(.lcd-link:hover, .lcd-link:focus-visible) .lcd-track { color: #0645ad; text-decoration: underline; }
 
-.xp .wmp { border-radius: 0 0 2px 2px; box-shadow: none; }
+.xp .wmp { box-shadow: none; }
 
 /* hit counter: an XP message box ("Congratulations! You are visitor number") with a mechanical odometer */
 .xp-body.counter { display: grid; grid-template-columns: auto 1fr; gap: 12px; align-items: center; padding: 14px 14px 12px; }
@@ -267,10 +267,15 @@ html[data-activity="idle"] .lcd-link { display: none; }
 @property --sway { syntax: "<number>"; inherits: false; initial-value: 1; }
 @keyframes drift-x { 25% { --drift-x: 5px; } 75% { --drift-x: -5px; } }
 @keyframes drift-y { 25% { --drift-y: -4px; } 75% { --drift-y: 4px; } }
+/* window chrome in the certified badge's Aqua glass: a translucent blue gradient over a blurred backdrop,
+   light inset rims, a glossy title bar and a red bead to close */
 .xp {
-  --r: 9px; position: relative; display: flex; flex-direction: column; color: #000; font: 12px var(--ui);
-  border-radius: var(--r) var(--r) 4px 4px; background: #0842d8; padding: 0 3px 3px;
-  box-shadow: 0 18px 40px rgb(0 30 90 / .45), inset 0 0 0 1px #0831d9;
+  --r: 16px; --rims: inset 0 1px 0 rgb(255 255 255 / .9), inset 0 -10px 16px rgb(120 235 255 / .45), inset 0 0 0 1px rgb(255 255 255 / .25);
+  position: relative; display: flex; flex-direction: column; color: #000; font: 12px var(--ui);
+  border-radius: var(--r); padding: 0 6px 6px;
+  background: linear-gradient(180deg, rgb(110 195 255 / .55), rgb(0 95 235 / .75) 40%, rgb(50 170 255 / .8));
+  -webkit-backdrop-filter: blur(8px) saturate(1.8); backdrop-filter: blur(8px) saturate(1.8);
+  box-shadow: var(--rims), 0 18px 40px rgb(0 40 130 / .4);
   rotate: var(--rot, 0deg);
   translate: calc(var(--dx, 0px) + var(--drift-x) * var(--sway)) calc(var(--dy, 0px) + var(--lift, 0px) + var(--drift-y) * var(--sway));
   /* own layer: moving it must not re-run the #dither filters (CPU work in Safari) */
@@ -288,20 +293,37 @@ html[data-activity="idle"] .lcd-link { display: none; }
   .xp { filter: opacity(.72); transition: box-shadow .3s, rotate .5s var(--spring), --sway .6s ease-out, filter .25s; }
   .xp:hover, .xp:focus-within, .xp.dragging { filter: opacity(1); }
 }
-.xp:hover { --rot: 0deg; box-shadow: 0 26px 60px rgb(0 30 90 / .55), inset 0 0 0 1px #0831d9; }
-.xp.dragging { transition: none; box-shadow: 0 34px 70px rgb(0 30 90 / .6), inset 0 0 0 1px #0831d9; }
+.xp:hover { --rot: 0deg; box-shadow: var(--rims), 0 26px 60px rgb(0 40 130 / .5); }
+.xp.dragging { transition: none; box-shadow: var(--rims), 0 34px 70px rgb(0 40 130 / .55); }
+/* the title bar is the frame's glass with the badge's gloss across its top half */
 .xp-title {
-  display: flex; align-items: center; gap: 6px; height: 30px; margin: 0 -3px; padding: 0 5px 0 8px; border-radius: var(--r) var(--r) 0 0;
-  color: #fff; font: bold 13px var(--title); text-shadow: 1px 1px #0a1a6e; user-select: none; touch-action: none;
-  background: linear-gradient(180deg, #5aa5ff 0%, #0a63f4 9%, #0056ea 50%, #0a60f2 88%, #0349d8 100%);
-  box-shadow: inset 0 1px 0 rgb(255 255 255 / .35);
+  position: relative; display: flex; align-items: center; gap: 7px; height: 34px; margin: 0 -6px; padding: 0 8px 0 12px;
+  border-radius: var(--r) var(--r) 0 0; color: #fff; font: bold 13px var(--title); text-shadow: 0 1px 2px rgb(0 40 120 / .8);
+  user-select: none; touch-action: none;
 }
-.xp-title .icon { font-size: 17px; }
+.xp-title::before {
+  content: ""; position: absolute; left: 3%; right: 3%; top: 3px; height: 46%; pointer-events: none;
+  border-radius: 13px 13px 50% 50% / 13px 13px 8px 8px; background: linear-gradient(rgb(255 255 255 / .75), rgb(255 255 255 / .08));
+}
+.xp-title > * { position: relative; }
+.xp-title .icon { font-size: 18px; }
 .xp-title .t { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.xp-close { flex: none; width: 21px; height: 21px; padding: 0; border-radius: 3px; border: 1px solid #fff; display: grid; place-items: center; background: linear-gradient(#f08a6e, #c4360c); }
-.xp-close::before { content: ""; width: 11px; height: 11px; background: linear-gradient(45deg, transparent 43%, #fff 43% 57%, transparent 57%), linear-gradient(-45deg, transparent 43%, #fff 43% 57%, transparent 57%); }
-.xp-close:hover { filter: brightness(1.15); }
-.xp-close:focus-visible { outline: 1px dotted #fff; outline-offset: 1px; }
+/* window contents sit inset in the glass */
+.xp > :last-child { border-radius: 6px 6px 11px 11px; }
+/* close: a glossy red bead, like the project icons */
+.xp-close {
+  flex: none; width: 22px; height: 22px; padding: 0; border: 0; border-radius: 50%; display: grid; place-items: center;
+  background: radial-gradient(circle at 50% 118%, #ffc2b0, transparent 58%), radial-gradient(circle at 50% 28%, #ff8b6e, #c4260c 78%);
+  box-shadow: inset 0 -3px 6px rgb(0 0 0 / .15), 0 0 0 1px rgb(120 20 0 / .35), 0 2px 5px rgb(120 20 0 / .35);
+  transition: scale .3s var(--spring);
+}
+.xp-close::after { content: ""; position: absolute; inset: 5% 18% 52%; border-radius: 50% 50% 42% 42%; background: linear-gradient(rgb(255 255 255 / .85), rgb(255 255 255 / .06)); }
+.xp-close::before {
+  content: ""; position: relative; z-index: 1; width: 9px; height: 9px; filter: drop-shadow(0 1px 1px rgb(120 20 0 / .5));
+  background: linear-gradient(45deg, transparent 40%, #fff 40% 60%, transparent 60%), linear-gradient(-45deg, transparent 40%, #fff 40% 60%, transparent 60%);
+}
+.xp-close:hover { scale: 1.12; }
+.xp-close:focus-visible { outline: 2px dotted #fff; outline-offset: 2px; }
 /* Closing (script): the window shrinks into a bubble that sinks to the dock at the bottom of the screen and
    becomes the button that brings it back; the window's spot stays empty so nothing reflows. */
 .xp.closed { visibility: hidden; }
