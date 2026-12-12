@@ -3,6 +3,7 @@ import type { AquaGlass } from "./glass";
 import { scene } from "./scene";
 import { createSound } from "./sound";
 import { forget, report, visitors, you } from "./swarm";
+import { ZONE_ALIASES, ZONES } from "./zones";
 import type { Visitor } from "./swarm";
 
 type Point = [x: number, y: number];
@@ -313,16 +314,25 @@ if (!reduced) {
 // ---------- day and night ----------
 // The sky follows the real sun where the visitor is: day while it's more than 6° up, the sunset (into the
 // night's moon, stars, aurora and glowing plankton) as it goes from 6° up to 8° below the horizon, and the
-// same backwards at dawn, so the page's sun meets the hills when the real one sets. Where: Kharkiv for a
-// browser on Ukrainian time; elsewhere a guess from the time zone (the longitude its standard offset is the
-// solar time of, at a middling 45°N), close enough to put dusk within the hour without asking for a
-// location. Clicking the sun or moon flips it; that holds until the real sun next rises or sets, then the
-// sky follows it again. `night` (0 day … 1 night) eases toward its target and drives the shader's u_night.
+// same backwards at dawn, so the page's sun meets the hills when the real one sets. Where is the visitor's time
+// zone's own place (./zones, from the tz database: Europe/Kyiv is Kyiv), so no location is asked for. A zone
+// not in there gets a guess from its offsets: the longitude its standard offset is the solar time of, and a
+// latitude from its daylight saving (summer time in July: the north, 45°N; in January: the south, 35°S;
+// none: mostly lower latitudes, 30°N). Clicking the sun or moon flips it; that holds until the real sun next
+// rises or sets, then the sky follows it again. `night` (0 day … 1 night) eases toward its target and drives
+// the shader's u_night.
 const SKY_AT = (() => {
-  const zone = Intl.DateTimeFormat().resolvedOptions().timeZone;
-  if (/^Europe\/(Kyiv|Kiev|Zaporozhye|Uzhgorod)$/.test(zone)) return { lat: 50.0, lon: 36.23 };
-  const year = new Date().getFullYear(), west = Math.max(new Date(year, 0, 1).getTimezoneOffset(), new Date(year, 6, 1).getTimezoneOffset());
-  return { lat: 45, lon: (-west / 60) * 15 };
+  const named = Intl.DateTimeFormat().resolvedOptions().timeZone;
+  const zone = ZONE_ALIASES.split("|").find((a) => a.startsWith(`${named}>`))?.split(">")[1] ?? named;
+  const cut = zone.indexOf("/"), region = cut > 0 ? ZONES.split(";").find((r) => r.startsWith(`${zone.slice(0, cut)}:`)) : undefined;
+  const place = region?.slice(cut + 1).split(",").find((z) => z.startsWith(`${zone.slice(cut + 1)} `));
+  if (place) {
+    const [, lat, lon] = place.split(" ");
+    return { lat: Number(lat), lon: Number(lon) };
+  }
+  // minutes behind UTC, in winter and summer
+  const year = new Date().getFullYear(), jan = new Date(year, 0, 1).getTimezoneOffset(), jul = new Date(year, 6, 1).getTimezoneOffset();
+  return { lat: jul < jan ? 45 : jan < jul ? -35 : 30, lon: (-Math.max(jan, jul) / 60) * 15 };
 })();
 // the sun's elevation (degrees) at `at` (ms) seen from lat, lon (a low-precision solar position, good to a
 // fraction of a degree)
