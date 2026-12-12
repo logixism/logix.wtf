@@ -1126,8 +1126,11 @@ const leapStep = (ctx, f, now, t, V, cam) => {
   if (L.x0 === undefined) {
     if (now - L.start > 5000) { f.leap = null; return false; } // never made it up
     if (f.y - S > TAKEOFF && !L.T) return false; // still swimming up (an aimed leap goes from where it is)
+    // the arc's clock starts at take-off, not when the leap was queued (else a fish that had to swim up
+    // first would jump straight to the middle of its arc)
+    L.start = now;
     L.x0 = f.x;
-    L.d0 = Math.max(20, f.y - S);
+    L.d0 = f.y - S; // swimming fish stay below the surface (ceil), so this is > 0
     L.T ??= 2000 * Math.sqrt((2 * (L.H + L.d0)) / LEAP_G);
   }
   const s = (now - L.start) / L.T, k = L.H + L.d0, secs = L.T / 1000;
