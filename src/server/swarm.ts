@@ -3,11 +3,14 @@ import type { SwarmVisitor } from "../shared/swarm";
 
 // The homepage's visitors, in memory: each open tab joins with a secret token (its key here, so only that
 // tab can move it) and is shown to the others under a random public id. A tab is only shown once it has
-// reported where it is; it leaves when its event stream closes.
+// reported where it is. It leaves when its event stream closes, or once it has gone STALE_MS without
+// reporting (tabs report at least every 20 s; a closed tab's stream can go unnoticed), which also ends its
+// stream so a tab that's still there joins again.
 const MAX_MEMBERS = 60;
 const MAX_PER_ADDRESS = 6;
 const TICK_MS = 125;
 const MOVE_GAP_MS = 60;
+const STALE_MS = 45_000;
 
 type Member = {
   pub: string;
@@ -17,7 +20,9 @@ type Member = {
   y: number;
   placed: boolean;
   movedAt: number;
+  seenAt: number;
   send: (chunk: string) => void;
+  close: () => void;
 };
 
 const members = new Map<string, Member>();
@@ -35,14 +40,22 @@ const snapshot = (): string => {
 };
 // it goes out to everyone at most every TICK_MS, and only when something changed
 const tick = (): void => {
+  const now = Date.now();
+  for (const [tab, m] of members) {
+    if (now - m.seenAt > STALE_MS) {
+      leave(tab);
+      m.close();
+    }
+  }
   if (!dirty) return;
   dirty = false;
   const chunk = snapshot();
   for (const m of members.values()) m.send(chunk);
 };
 
-// attach starts sending to the tab, beginning with where everyone is now (others may be holding still)
-export type Joined = { pub: string; name: string; attach(send: (chunk: string) => void): void };
+// attach starts sending to the tab, beginning with where everyone is now (others may be holding still);
+// close ends its stream
+export type Joined = { pub: string; name: string; attach(send: (chunk: string) => void, close: () => void): void };
 
 // null when the tab or device token is malformed, the tab is already here, or there's no room
 export function join(tab: string, device: string, address: string): Joined | null {
@@ -56,7 +69,9 @@ export function join(tab: string, device: string, address: string): Joined | nul
     y: 0,
     placed: false,
     movedAt: 0,
+    seenAt: Date.now(),
     send: () => undefined,
+    close: () => undefined,
   };
   members.set(tab, member);
   perAddress.set(address, (perAddress.get(address) ?? 0) + 1);
@@ -64,8 +79,9 @@ export function join(tab: string, device: string, address: string): Joined | nul
   return {
     pub: member.pub,
     name: member.name,
-    attach(send) {
+    attach(send, close) {
       member.send = send;
+      member.close = close;
       send(snapshot());
     },
   };
@@ -92,6 +108,7 @@ export function move(tab: string, x: number, y: number): boolean {
   const member = members.get(tab);
   if (!member) return false;
   const now = Date.now();
+  member.seenAt = now;
   if (now - member.movedAt < MOVE_GAP_MS) return true;
   member.x = clamp(x, SWARM_X);
   member.y = clamp(y, SWARM_Y);

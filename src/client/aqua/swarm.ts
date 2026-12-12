@@ -85,21 +85,28 @@ const apply = (list: SwarmVisitor[]): void => {
 
 let sent = { x: NaN, y: NaN }, sentAt = 0, posting = false;
 
+// one stream at a time: joining again ends the last one, and anything it still says is ignored
 const connect = (): void => {
   clearTimeout(retry);
+  events?.close();
   tab = token();
   me = null;
   const source = new EventSource(`/api/swarm?tab=${tab}&device=${device}`);
   events = source;
   source.addEventListener("hello", (e) => {
+    if (events !== source) return;
     me = (JSON.parse((e as MessageEvent<string>).data) as SwarmHello).you;
     sent = { x: NaN, y: NaN };
   });
-  source.onmessage = (e: MessageEvent<string>) => apply(JSON.parse(e.data) as SwarmVisitor[]);
-  // it reconnects by itself after a dropped connection; refused (no room, or still leaving), try later
+  source.onmessage = (e: MessageEvent<string>) => {
+    if (events === source) apply(JSON.parse(e.data) as SwarmVisitor[]);
+  };
+  // After a dropped connection it reconnects by itself, but as the same tab, which the server may still be
+  // letting go of (refused); then, or when there's no room, join again later as a new tab.
   source.onerror = () => {
     if (source.readyState === EventSource.CLOSED && events === source) {
       events = null;
+      me = null;
       retry = setTimeout(connect, 5000);
     }
   };
@@ -114,14 +121,18 @@ const disconnect = (): void => {
   others.hidden = true;
 };
 // a hidden tab leaves (and comes back when shown)
-document.addEventListener("visibilitychange", () => (document.hidden ? disconnect() : connect()));
+document.addEventListener("visibilitychange", () => {
+  if (document.hidden) disconnect();
+  else if (events === null) connect();
+});
 if (!document.hidden) connect();
 
-// Where you are, in swarm units; sent at most every 125 ms, and only when it moved.
+// Where you are, in swarm units; sent at most every 125 ms when it moves, and every 20 s regardless (the
+// server lets go of a tab it hasn't heard from in 45 s).
 export const report = (x: number, y: number): void => {
   const now = performance.now();
   if (me === null || posting || now - sentAt < 125) return;
-  if (Math.abs(x - sent.x) < 0.002 && Math.abs(y - sent.y) < 0.002) return;
+  if (Math.abs(x - sent.x) < 0.002 && Math.abs(y - sent.y) < 0.002 && now - sentAt < 20_000) return;
   sent = { x, y };
   sentAt = now;
   posting = true;

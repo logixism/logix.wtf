@@ -40,7 +40,11 @@ export const GET = (({ request, clientAddress, url }) => {
       request.signal.addEventListener("abort", abort, { once: true });
       const hello: SwarmHello = { you: joined.pub, name: joined.name };
       send(`event: hello\ndata: ${JSON.stringify(hello)}\n\n`);
-      joined.attach(send);
+      joined.attach(send, () => {
+        if (closed) return;
+        release();
+        controller.close();
+      });
     },
     cancel() {
       release();
