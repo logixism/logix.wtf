@@ -1193,7 +1193,9 @@ const drawGuest = (ctx: CanvasRenderingContext2D, layer: "back" | "front", now: 
   }
   const g = guest;
   if (!g || (layer === "back") !== (g.kind === "whale")) return;
-  g.x += g.dir * g.speed * speedScale * dt;
+  // a turtle swims in strokes: each beat of its flippers surges it forward, then it glides
+  const stroke = g.kind === "turtle" ? 0.5 + 0.5 * Math.sin(t * 2.2 + g.ph) : 0.5;
+  g.x += g.dir * g.speed * (g.kind === "turtle" ? 0.55 + 0.9 * stroke : 1) * speedScale * dt;
   if (g.kind === "whale") {
     const img = shadeOf(GUEST_ART.whale), h = img ? (g.w * img.height) / img.width : 0;
     if (img) {
@@ -1210,10 +1212,12 @@ const drawGuest = (ctx: CanvasRenderingContext2D, layer: "back" | "front", now: 
     if (img.naturalWidth) {
       const h = (g.w * img.naturalHeight) / img.naturalWidth;
       ctx.save();
-      ctx.translate(g.x, g.y - cam + Math.sin(t * 0.9 + g.ph) * 6);
-      ctx.scale(g.dir, 1);
-      // a paddling rock
-      ctx.rotate(Math.sin(t * 2.2 + g.ph) * 0.06);
+      // rising a little with each stroke; the sprite faces left, so it's mirrored to swim right
+      ctx.translate(g.x, g.y - cam + Math.sin(t * 0.9 + g.ph) * 5 - stroke * 3);
+      ctx.scale(-g.dir, 1);
+      // nose tipped up on the stroke, levelling out in the glide (the sprite's front is its left, which a
+      // positive turn lifts)
+      ctx.rotate(stroke * 0.09 - 0.03);
       ctx.drawImage(img, -g.w / 2, -h / 2, g.w, h);
       ctx.restore();
     }
