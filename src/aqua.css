@@ -294,9 +294,10 @@ button.tbtn[aria-pressed="false"] { color: #98a6b8; }
   box-shadow: 0 0 0 1px rgb(10 50 130 / .55), 0 1px 3px rgb(0 30 80 / .4);
 }
 :is(.vol-pop input, .cheat input):focus-visible { outline: 2px dotted #0a46b8; outline-offset: 2px; border-radius: 4px; }
-/* The settings window (script: the Konami code or ?cheats): an XP window fixed in the middle of the view,
-   solid rather than resting translucent, its body scrolling; rows of label, control and value. */
-.xp.cheats {
+/* The settings window (script: the Konami code or ?cheats) and your Properties: XP windows fixed in the
+   middle of the view, solid rather than resting translucent, their bodies scrolling. Settings: rows of label,
+   control and value. */
+.xp:is(.cheats, .props) {
   position: fixed; z-index: 40; left: 50%; top: 50%; width: min(440px, calc(100vw - 24px)); max-height: min(84vh, 760px);
   translate: calc(-50% + var(--dx, 0px)) calc(-50% + var(--dy, 0px)); rotate: none; filter: none; outline: none;
 }
@@ -321,6 +322,63 @@ button.tbtn[aria-pressed="false"] { color: #98a6b8; }
 }
 .cheats-btn:hover { background: linear-gradient(#fff, #dff1ff 50%, #c4e2fb 51%, #e8f5ff); }
 .cheats-btn:focus-visible { outline: 2px dotted #0a46b8; outline-offset: 2px; }
+.cheats-btn:disabled { color: #8a97a8; background: linear-gradient(#f6f8fb, #e9eef4); }
+/* Your Properties (script: the scene's context menu, Alt+Enter or your name tag): an XP Properties dialog with
+   tabs over a white page, label/value rows split by etched rules, and where your food went as XP's 3D
+   disk-space pie (--a, --b: where the first two slices end, set by script) */
+.xp.props { width: min(380px, calc(100vw - 24px)); }
+.props-body { overflow: auto; padding: 8px 10px 10px; font-size: 12px; }
+.props-tabs { display: flex; gap: 2px; padding-left: 4px; }
+.props-tabs button {
+  position: relative; top: 1px; padding: 3px 12px 4px; border: 1px solid #919b9c; border-bottom: 0; border-radius: 3px 3px 0 0;
+  color: #0b2d5e; font: 12px var(--ui); background: linear-gradient(#fff, #ecebe5);
+}
+.props-tabs button[aria-selected="true"] { z-index: 1; padding-bottom: 5px; margin-top: -2px; background: #fff; box-shadow: inset 0 3px 0 #ffc83c; }
+.props-tabs button:focus-visible { outline: 1px dotted #0a46b8; outline-offset: -4px; }
+.props-page { display: grid; align-content: start; gap: 10px; min-height: 300px; padding: 12px; border: 1px solid #919b9c; border-radius: 0 3px 3px 3px; background: #fff; }
+.props-page[hidden] { display: none; }
+.props-head { display: flex; align-items: center; gap: 14px; padding-bottom: 10px; border-bottom: 1px solid #d0d0bf; }
+.props-bead { width: 40px; height: 40px; }
+.props-name { flex: 1; min-width: 0; padding: 3px 5px; border: 1px solid #7f9db9; color: #000; font: 12px var(--ui); background: #fff; }
+.props-list { display: grid; grid-template-columns: 9.5em 1fr; gap: 6px 8px; margin: 0; padding-bottom: 10px; border-bottom: 1px solid #d0d0bf; }
+.props-list dt { color: #000; }
+.props-list dd { margin: 0; color: #0b2d5e; font-variant-numeric: tabular-nums; }
+.props-page fieldset { margin: 0; padding: 4px 10px 6px; border: 1px solid #d0d0bf; border-radius: 4px; }
+.props-page legend { padding: 0 4px; font: bold 12px var(--title); color: #0b3a8a; }
+.props-page fieldset .props-list { grid-template-columns: 1fr auto; gap: 4px 8px; padding: 0; border: 0; }
+.props-page fieldset .props-list dd { text-align: right; }
+.props-food { display: grid; grid-template-columns: 1fr auto; align-items: center; gap: 12px; }
+.props-food ul { display: grid; gap: 7px; margin: 0; padding: 0; list-style: none; }
+.props-food li { display: grid; grid-template-columns: 14px auto 1fr; align-items: center; gap: 6px; }
+.props-food li b { font-weight: normal; text-align: right; font-variant-numeric: tabular-nums; }
+.swatch { width: 12px; height: 12px; border: 1px solid rgb(0 0 0 / .55); }
+.swatch.fish { background: #2c5fd9; }
+.swatch.others { background: #f2a516; }
+.swatch.waste { background: #df3fd6; }
+.pie {
+  --a: 0deg; --b: 0deg;
+  position: relative; isolation: isolate; width: 112px; height: 58px; margin: 0 4px 12px 0; border-radius: 50%;
+  background: conic-gradient(from 90deg, #2c5fd9 0 var(--a), #f2a516 0 var(--b), #df3fd6 0);
+  box-shadow: 0 0 0 1px rgb(0 0 0 / .45);
+}
+/* its side: the same slices a shade darker, a cylinder below the top */
+.pie::before {
+  content: ""; position: absolute; inset: 0 0 -12px; z-index: -1; border-radius: 56px / 29px;
+  background: conic-gradient(from 90deg at 50% 29px, #0d2463 0 var(--a), #8a5a04 0 var(--b), #6e1468 0);
+  box-shadow: 0 0 0 1px rgb(0 0 0 / .45);
+}
+.pie.empty { background: #dde2e8; }
+.pie.empty::before { background: #7d8796; }
+.props-foot { display: flex; justify-content: flex-end; gap: 6px; padding-top: 10px; }
+.props-foot .cheats-btn { min-width: 74px; }
+/* the desktop's context menu (script: a right-click over the scene) */
+.xp-menu {
+  position: fixed; z-index: 60; display: grid; min-width: 172px; padding: 2px;
+  border: 1px solid #a7a6aa; background: #fff; box-shadow: 2px 2px 3px rgb(0 0 0 / .35); font: 12px var(--ui);
+}
+.xp-menu button { padding: 3px 20px; border: 0; color: #000; font: inherit; text-align: left; background: none; }
+.xp-menu button:is(:hover, :focus-visible) { color: #fff; background: #316ac5; outline: none; }
+.xp-menu hr { margin: 3px 1px; border: 0; border-top: 1px solid #aca899; }
 /* screensaver (script): after a minute idle the page fades away and the view drifts through the aquarium */
 .desk, .dock { transition: opacity 1.2s; }
 html.screensaver .desk, html.screensaver .dock { opacity: 0; pointer-events: none; }
@@ -519,17 +577,19 @@ html:is([data-filter="clean"], [data-filter="crt"], [data-filter="halftone"]) .x
   background: hsl(var(--hue) 70% 42% / .78); box-shadow: inset 0 1px 0 rgb(255 255 255 / .45);
 }
 /* your badge: the certified button's glass, with your own creature in a bead (drawn by script, sky behind
-   it above the water and the deep below) */
+   it above the water and the deep below); a click opens your Properties */
 .you-tag {
   position: fixed; left: max(12px, env(safe-area-inset-left)); bottom: max(12px, env(safe-area-inset-bottom)); z-index: 20;
-  display: flex; align-items: center; gap: 9px; margin: 0; padding: 5px 18px 5px 5px; border-radius: 999px; overflow: hidden;
-  color: #fff; text-shadow: 0 1px 2px rgb(0 40 120 / .8); pointer-events: none;
+  display: flex; align-items: center; gap: 9px; margin: 0; padding: 5px 18px 5px 5px; border: 0; border-radius: 999px; overflow: hidden;
+  color: #fff; font: inherit; text-align: left; text-shadow: 0 1px 2px rgb(0 40 120 / .8);
   background: linear-gradient(180deg, rgb(110 195 255 / .45), rgb(0 95 235 / .7) 55%, rgb(50 170 255 / .75));
   -webkit-backdrop-filter: blur(6px) saturate(1.8); backdrop-filter: blur(6px) saturate(1.8);
   box-shadow: inset 0 1px 0 rgb(255 255 255 / .9), inset 0 -8px 12px rgb(120 235 255 / .5), 0 6px 16px rgb(0 60 160 / .35);
   transition: opacity 1.2s;
 }
 .you-tag::before { content: ""; position: absolute; left: 3px; right: 3px; top: 0; height: 48%; border-radius: 999px; background: linear-gradient(#fff, rgb(255 255 255 / .12)); }
+.you-tag:hover { filter: brightness(1.1) saturate(1.1); }
+.you-tag:focus-visible { outline: 2px dotted #fff; outline-offset: 2px; }
 .you-tag > * { position: relative; }
 .you-tag[hidden] { display: none; }
 .you-bead {

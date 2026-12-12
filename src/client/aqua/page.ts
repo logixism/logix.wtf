@@ -5,6 +5,8 @@ import { scene } from "./scene";
 import { atStart, cfg, needsReload, onSetting, resetSettings, SETTINGS, setSetting } from "./settings";
 import type { Setting } from "./settings";
 import { createSound } from "./sound";
+import { stat, stats } from "./stats";
+import type { StatKey } from "./stats";
 import { forget, report, visitors, you } from "./swarm";
 import { ZONE_ALIASES, ZONES } from "./zones";
 import type { Visitor } from "./swarm";
@@ -352,11 +354,14 @@ if (!reduced) {
 // none: mostly lower latitudes, 30°N). Clicking the sun or moon flips it; that holds until the real sun next
 // rises or sets, then the sky follows it again. `night` (0 day … 1 night) eases toward its target and drives
 // the shader's u_night.
-const SKY_AT = (() => {
+// the visitor's time zone by its tz database name (an old alias like Europe/Kiev is its zone, Europe/Kyiv)
+const ZONE = (() => {
   const named = Intl.DateTimeFormat().resolvedOptions().timeZone;
-  const zone = ZONE_ALIASES.split("|").find((a) => a.startsWith(`${named}>`))?.split(">")[1] ?? named;
-  const cut = zone.indexOf("/"), region = cut > 0 ? ZONES.split(";").find((r) => r.startsWith(`${zone.slice(0, cut)}:`)) : undefined;
-  const place = region?.slice(cut + 1).split(",").find((z) => z.startsWith(`${zone.slice(cut + 1)} `));
+  return ZONE_ALIASES.split("|").find((a) => a.startsWith(`${named}>`))?.split(">")[1] ?? named;
+})();
+const SKY_AT = (() => {
+  const cut = ZONE.indexOf("/"), region = cut > 0 ? ZONES.split(";").find((r) => r.startsWith(`${ZONE.slice(0, cut)}:`)) : undefined;
+  const place = region?.slice(cut + 1).split(",").find((z) => z.startsWith(`${ZONE.slice(cut + 1)} `));
   if (place) {
     const [, lat, lon] = place.split(" ");
     return { lat: Number(lat), lon: Number(lon) };
@@ -643,6 +648,7 @@ const FED_STEP = 0.12, FED_TAU = 45;
 const AWAY_SPEED = 130, AWAY_MS = 800, CHEW_MIN = 1800, CHEW_MAX = 2800;
 // (dx, dy) is the way it was going when it grabbed the food; mostly level, so it veers off rather than dives
 const gulp = (f: Fish, now: number, dx: number, dy: number) => {
+  stat("fishFed");
   f.fed = Math.min(cfg.plump / 100, f.fed + FED_STEP);
   // a well-fed fish may have a brood (not mid-leap: fry are born in the water)
   if (f.fed >= BROOD_FED && now >= f.brood && !f.leap && Math.random() < 0.5) brood(f, now);
@@ -714,7 +720,9 @@ document.documentElement.addEventListener("pointerleave", () => { pointer = null
 // a finger only scares fish while it is down
 window.addEventListener("pointerup", (e) => { if (e.pointerType !== "mouse") pointer = null; });
 const dropFood = (x: number, y: number, air: boolean, vx = 0, vy = 0) => {
-  while (pellets.length >= cfg.food) pellets.shift();
+  // (the oldest goes when there's too much: it counts as gone to waste)
+  while (pellets.length >= cfg.food) { pellets.shift(); stat("dissolved"); }
+  stat("flakes");
   pellets.push({ x, y: y + camera(), air, vx, vy, ph: rand(0, 6.3), color: foodColor(), landed: null });
 };
 // ---------- plants ----------
@@ -794,6 +802,7 @@ const plantAt = (x: number) => {
     p = { kind, main, light, x, born, size: 1, h, parts };
   }
   plants.push(p);
+  stat("plants");
   sound?.play("sand", { x, gain: 0.5, rate: rand(0.9, 1.1), bus: "water" });
   sound?.bubble({ x, f: rand(350, 450), gain: 0.1, delay: 0.05 });
   sound?.chime(PLANT_NOTES[kind], { x, gain: 0.05, gap: 0.07, bus: "water", wet: 0.45, decay: 1.2, delay: 0.08 });
@@ -928,6 +937,7 @@ const drawMeteors = (ctx: CanvasRenderingContext2D, now: number, cam: number, V:
       const dir = Math.random() < 0.5 ? -1 : 1, a = rand(0.2, 0.42), speed = rand(900, 1300);
       const y = rand(V * 0.03, V * 0.2), vy = Math.sin(a) * speed;
       meteors.push({ x: rand(W * 0.1, W * 0.9), y, vx: dir * Math.cos(a) * speed, vy, t0: now, life: Math.min(rand(0.7, 1.1), (V * 0.5 - y) / vy), len: rand(120, 200) });
+      stat("stars");
       sound?.chime([2637, 3136], { gain: 0.015, gap: 0.07, wet: 0.85, decay: 1.6 });
     }
   }
@@ -1111,6 +1121,7 @@ const drawPlane = (ctx: CanvasRenderingContext2D, matte: () => CanvasRenderingCo
     if (!reduced && (manyPlanes || cfg.planes) && night < 0.35 && weather.level < 0.5 && waterline() > V * 0.35) {
       const dir = Math.random() < 0.5 ? 1 : -1, w = PLANE_W * rand(0.85, 1.1);
       plane = { color: pick(PLANE_COLORS), x0: dir > 0 ? -w : W + w, t0: now, dir, speed: rand(70, 105), y: rand(V * 0.1, V * 0.26), w, ph: rand(0, 6.3), hum: null, puffAt: now };
+      stat("planes");
     }
   }
   // the puffs, behind the plane: growing, drifting back and up, fading
@@ -1197,6 +1208,7 @@ const tootAt = (x: number, y: number) => {
   const b = boat!, now = seaNow();
   if (now - b.hornAt > 900) {
     b.hornAt = now;
+    stat("horns");
     sound?.horn({ x });
   }
   b.spin += (Math.random() < 0.5 ? -1 : 1) * 1.4;
@@ -1218,6 +1230,7 @@ const drawBoat = (ctx: CanvasRenderingContext2D, now: number, dt: number, cam: n
       const dir = Math.random() < 0.5 ? 1 : -1, w = BOAT_W * rand(0.9, 1.1), color = pick(BOAT_COLORS);
       boatImgs(color);
       boat = { color, x0: dir > 0 ? -w : W + w, t0: now, dir, speed: rand(22, 34), w, roll: 0, spin: 0, greeted: false, hornAt: 0, wakeAt: now, puffAt: now };
+      stat("boats");
     }
   }
   const b = boat;
@@ -1371,6 +1384,7 @@ const shooAt = (x: number, y: number) => {
   if (i < 0) return false;
   const g = gulls[i], now = seaNow();
   if (g.state !== "hop") {
+    stat("gulls");
     Object.assign(g, { state: "hop", t0: now, until: now + HOP_MS });
     sound?.squawk({ x, calls: night > 0.6 ? 1 : 2 });
   }
@@ -1425,7 +1439,7 @@ const drawIsland = (ctx: CanvasRenderingContext2D, matte: () => CanvasRenderingC
   // crumbs on the sand, fading out over their last FADE_MS
   for (let i = isleCrumbs.length - 1; i >= 0; i--) {
     const c = isleCrumbs[i], left = Math.min(1, (cfg.foodRest * 1000 - (now - c.t0)) / FADE_MS);
-    if (left <= 0) { isleCrumbs.splice(i, 1); continue; }
+    if (left <= 0) { isleCrumbs.splice(i, 1); stat("dissolved"); continue; }
     ctx.fillStyle = "rgb(255 255 255 / .9)";
     ctx.beginPath();
     ctx.arc(c.x, c.y - cam, 5.5 * left, 0, Math.PI * 2);
@@ -1463,7 +1477,7 @@ const drawIsland = (ctx: CanvasRenderingContext2D, matte: () => CanvasRenderingC
           // arrived: peck (a crumb here gets eaten)
           Object.assign(g, { state: "peck", t0: now, until: now + PECK_MS });
           const ci = isleCrumbs.findIndex((c) => Math.abs((c.x - b.x0) / b.w - g.fx) < 0.03);
-          if (ci >= 0) isleCrumbs.splice(ci, 1);
+          if (ci >= 0) { isleCrumbs.splice(ci, 1); stat("gullFed"); }
         } else g.fx += Math.sign(d) * step;
       } else if (now > g.until) {
         // done: something else, now and then
@@ -1521,6 +1535,7 @@ const wishAt = (x: number, y: number) => {
   const i = meteorNear(x, y);
   if (i >= 0) {
     meteors.splice(i, 1);
+    stat("wishes");
     sound?.chime([1568, 1975.5, 2349.3, 3136, 3951], { x, gain: 0.07, gap: 0.06, wet: 0.75, decay: 2 });
     const colors = ["#ffffff", "#bff6ff", "#ffd6f7", "#fff6b0"];
     for (let j = 0; j < 14; j++) {
@@ -1648,6 +1663,7 @@ window.addEventListener("pointerdown", (e) => {
   if (wishAt(x, e.clientY) || tootAt(x, e.clientY) || shooAt(x, e.clientY)) return;
   if (onSkyBody(x, e.clientY)) {
     flipped = { night: nightTarget() >= 0.5 ? 0 : 1, clockNight: clockNight() >= 0.5 };
+    stat("flips");
     if (flipped.night) {
       // dusk: a glass arpeggio falling into a warm, low chord
       sound?.chime([1318.5, 1108.7, 880, 659.3, 554.4], { x, gain: 0.09, gap: 0.13, wet: 0.7, decay: 2.4 });
@@ -1662,6 +1678,7 @@ window.addEventListener("pointerdown", (e) => {
   if (e.clientY + camera() > floorAt(x) - 6) { plantAt(x); return; }
   if (e.clientY > waterline()) {
     dropFood(x, e.clientY, false);
+    stat("bubbles");
     // the click's bubble cloud
     sound?.play("bubbles", { x, gain: 0.35, rate: rand(0.9, 1.2), bus: "water" });
     for (let i = 0; i < 3; i++) sound?.bubble({ x, f: rand(500, 1300), gain: 0.08, delay: rand(0.03, 0.3) });
@@ -1752,7 +1769,11 @@ const leapStep = (ctx: CanvasRenderingContext2D, f: Fish, now: number, t: number
   f.face = L.dir;
   const above = f.y < S;
   // bigger fish, bigger splash
-  if (above !== L.above) { splash(f.x, S - cam, (above ? 0.45 : 1) * (f.size / 44)); L.above = above; }
+  if (above !== L.above) {
+    splash(f.x, S - cam, (above ? 0.45 : 1) * (f.size / 44));
+    L.above = above;
+    if (above) stat("leaps");
+  }
   for (let i = pellets.length - 1; i >= 0; i--) {
     const p = pellets[i];
     if (p.air && Math.hypot(p.x - f.x, p.y - f.y) < f.size * 0.6) {
@@ -1981,6 +2002,7 @@ const sendGuest = (kind: GuestKind, cam: number, V: number, W: number) => {
     }
   }
   guest = { kind, dir, x, y, speed: kind === "whale" ? 55 : kind === "turtle" ? 42 : 150, w, ph: rand(0, 6.3), school };
+  stat("visitors");
 };
 // layer: the whale's shadow goes behind the plants, the turtle and the school swim with the fish
 const drawGuest = (ctx: CanvasRenderingContext2D, layer: "back" | "front", now: number, t: number, dt: number, cam: number, V: number, W: number) => {
@@ -2086,6 +2108,7 @@ const drawCrab = (ctx: CanvasRenderingContext2D, now: number, dt: number, cam: n
       c.speed = 90;
       if (best < 10 && food.landed !== null) {
         pellets.splice(pellets.indexOf(food), 1);
+        stat("crabFed");
         c.snapAt = now;
         sound?.play("crunch", { x: c.x, gain: 0.14 * heard(floorAt(c.x)), rate: rand(1.7, 2.1), bus: "water" });
       }
@@ -2142,6 +2165,7 @@ const brood = (f: Fish, now: number) => {
   const n = Math.min(Math.round(rand(3, 5)), cfg.maxFry - fry.length);
   if (n <= 0 || f.x === null) return;
   f.brood = now + cfg.broodGap * 1000;
+  stat("broods");
   const parent = SCHOOL.indexOf(f);
   for (let k = 0; k < n; k++) {
     fry.push({
@@ -2216,6 +2240,7 @@ const drawFry = (ctx: CanvasRenderingContext2D, now: number, dt: number, cam: nu
     if (food && best < size * 0.7 + 4) {
       pellets.splice(pellets.indexOf(food), 1);
       b.ate++;
+      stat("fishFed");
       sound?.bubble({ x: food.x, f: rand(900, 1300), gain: 0.08 * heard(food.y) });
     }
     if (Math.abs(b.vx) > 8) b.face = Math.sign(b.vx);
@@ -2257,7 +2282,7 @@ const drawFish = (ctx: CanvasRenderingContext2D, matte: () => CanvasRenderingCon
       continue;
     }
     if (p.landed !== null) {
-      if (now - p.landed > cfg.foodRest * 1000) pellets.splice(i, 1);
+      if (now - p.landed > cfg.foodRest * 1000) { pellets.splice(i, 1); stat("dissolved"); }
       continue;
     }
     p.y += 22 * dt;
@@ -2822,6 +2847,132 @@ if (sound) {
     if (typed.length === CODE.length && typed.every((k, i) => k === CODE[i])) { typed.length = 0; toggle(); }
   });
   if (new URLSearchParams(location.search).has("cheats")) toggle(true);
+}
+
+// ---------- properties window ----------
+// Your stats (./stats) as an XP Properties dialog: right-click the scene for the desktop's context menu and pick
+// Properties, press Alt+Enter, or click your name tag. General: who and where you are, when you first came,
+// your visits and time here, and where your food went as a disk-space pie (eaten by fish; by the crab and the
+// gulls; gone to waste). Statistics: counts of what you've done and seen. It updates every second while open;
+// OK, Cancel, its close button or Escape shut it. Fixed in the middle of the view, like the settings window.
+{
+  // the pie's slices: the stats in each, label and swatch class
+  const FOOD: [StatKey[], string, string][] = [[["fishFed"], "Eaten by fish", "fish"], [["crabFed", "gullFed"], "By the crab and gulls", "others"], [["dissolved"], "Went to waste", "waste"]];
+  const ROWS: [string, [StatKey, string][]][] = [
+    ["Feeding", [["flakes", "Food dropped"], ["fishFed", "Bites by fish"], ["crabFed", "Snapped up by the crab"], ["gullFed", "Taken by the gulls"]]],
+    ["Things you did", [["bubbles", "Bubbles blown"], ["plants", "Plants planted"], ["flips", "Days and nights turned"], ["wishes", "Wishes made"], ["horns", "Boat horns honked"], ["gulls", "Seagulls bothered"]]],
+    ["Things you saw", [["leaps", "Fish leaps"], ["broods", "Broods of fry"], ["stars", "Shooting stars"], ["planes", "Planes"], ["boats", "Boats"], ["visitors", "Rare visitors"]]],
+  ];
+  const num = (n: number) => Math.round(n).toLocaleString("en-US");
+  const plural = (n: number, one: string) => `${num(n)} ${one}${Math.round(n) === 1 ? "" : "s"}`;
+  const spent = (s: number) => (s < 60 ? plural(s, "second") : s < 3600 ? plural(Math.floor(s / 60), "minute") : `${plural(Math.floor(s / 3600), "hour")} ${plural(Math.floor(s / 60) % 60, "minute")}`);
+  // where you are, by your time zone's city
+  const place = ZONE.split("/").pop()?.replaceAll("_", " ") || "Somewhere";
+  const pet = document.querySelector<HTMLCanvasElement>("[data-you-pet]")!;
+  let win: HTMLElement | null = null, timer = 0;
+  const refresh = () => {
+    const w = win!;
+    for (const el of w.querySelectorAll<HTMLElement>("[data-s]")) {
+      const k = el.dataset.s as keyof typeof stats;
+      el.textContent = k === "since"
+        ? new Date(stats.since).toLocaleString("en-US", { weekday: "long", year: "numeric", month: "long", day: "numeric", hour: "numeric", minute: "2-digit" })
+        : k === "seconds" ? spent(stats.seconds) : num(stats[k]);
+    }
+    const parts = FOOD.map(([keys]) => keys.reduce((s, k) => s + stats[k], 0)), total = parts[0] + parts[1] + parts[2];
+    FOOD.forEach(([, , cls], i) => { w.querySelector(`[data-food="${cls}"]`)!.textContent = plural(parts[i], "flake"); });
+    const pie = w.querySelector<HTMLElement>(".pie")!;
+    pie.style.setProperty("--a", `${total ? (parts[0] / total) * 360 : 0}deg`);
+    pie.style.setProperty("--b", `${total ? ((parts[0] + parts[1]) / total) * 360 : 0}deg`);
+    pie.classList.toggle("empty", !total);
+    pie.setAttribute("aria-label", total ? FOOD.map(([, label], i) => `${label}: ${Math.round((parts[i] / total) * 100)}%`).join(", ") : "No food yet");
+    // your creature, as in your name tag
+    const g = w.querySelector<HTMLCanvasElement>(".props-bead canvas")!.getContext("2d")!;
+    g.clearRect(0, 0, 18, 18);
+    g.drawImage(pet, 0, 0);
+  };
+  const build = () => {
+    const w = document.createElement("article");
+    w.className = "xp props";
+    w.setAttribute("role", "dialog");
+    w.setAttribute("aria-label", "Your properties");
+    w.tabIndex = -1;
+    w.style.setProperty("--hue", String(you.hue));
+    w.innerHTML = `
+      <div class="xp-title"><span class="icon">info</span><span class="t"></span><button type="button" class="xp-close" aria-label="Close"></button></div>
+      <div class="xp-body props-body">
+        <div class="props-tabs" role="tablist"><button type="button" role="tab" aria-selected="true" data-tab="general">General</button><button type="button" role="tab" aria-selected="false" data-tab="stats">Statistics</button></div>
+        <div class="props-page" role="tabpanel" data-page="general">
+          <div class="props-head"><span class="you-bead props-bead" aria-hidden="true"><canvas width="18" height="18"></canvas></span><input class="props-name" readonly aria-label="Name"></div>
+          <dl class="props-list"><dt>Type:</dt><dd>Aquarium visitor</dd><dt>Location:</dt><dd data-place></dd></dl>
+          <dl class="props-list"><dt>First visit:</dt><dd data-s="since"></dd><dt>Visits:</dt><dd data-s="visits"></dd><dt>Time here:</dt><dd data-s="seconds"></dd></dl>
+          <div class="props-food">
+            <ul>${FOOD.map(([, label, cls]) => `<li><i class="swatch ${cls}"></i><span>${label}:</span><b data-food="${cls}"></b></li>`).join("")}</ul>
+            <div class="pie" role="img"></div>
+          </div>
+        </div>
+        <div class="props-page" role="tabpanel" data-page="stats" hidden>
+          ${ROWS.map(([group, rows]) => `<fieldset><legend>${group}</legend><dl class="props-list">${rows.map(([k, label]) => `<dt>${label}:</dt><dd data-s="${k}"></dd>`).join("")}</dl></fieldset>`).join("")}
+        </div>
+        <div class="props-foot"><button type="button" class="cheats-btn" data-act="close">OK</button><button type="button" class="cheats-btn" data-act="close">Cancel</button><button type="button" class="cheats-btn" disabled>Apply</button></div>
+      </div>`;
+    w.querySelector(".t")!.textContent = `${you.name} Properties`;
+    w.querySelector<HTMLInputElement>(".props-name")!.value = you.name;
+    w.querySelector("[data-place]")!.textContent = place;
+    w.addEventListener("click", (e) => {
+      const t = targetOf(e), tab = t.closest<HTMLElement>("[data-tab]")?.dataset.tab;
+      if (tab) {
+        for (const b of w.querySelectorAll<HTMLElement>("[data-tab]")) b.setAttribute("aria-selected", String(b.dataset.tab === tab));
+        for (const p of w.querySelectorAll<HTMLElement>("[data-page]")) p.hidden = p.dataset.page !== tab;
+      } else if (t.closest(".xp-close, [data-act='close']")) toggle(false);
+    });
+    draggable(w);
+    return w;
+  };
+  const toggle = (open = !win?.isConnected) => {
+    clearInterval(timer);
+    if (!open) { win?.remove(); return; }
+    win ??= build();
+    document.body.append(win);
+    win.style.zIndex = String(++z);
+    refresh();
+    timer = window.setInterval(refresh, 1000);
+    win.focus({ preventScroll: true });
+    sound?.play("ui-maximize-001", { gain: 0.2 });
+  };
+  document.querySelector("[data-you]")!.addEventListener("click", () => toggle(true));
+  window.addEventListener("keydown", (e) => {
+    if (e.key === "Escape" && win?.isConnected) toggle(false);
+    else if (e.key === "Enter" && e.altKey) { e.preventDefault(); toggle(); }
+  });
+
+  // the desktop's context menu, on a right-click (or a long press) over the scene; the page's windows, links and
+  // controls keep the browser's own
+  let menu: HTMLElement | null = null;
+  const closeMenu = () => { menu?.remove(); menu = null; };
+  window.addEventListener("contextmenu", (e) => {
+    closeMenu();
+    if (targetOf(e).closest("a, button, input, select, textarea, .xp, [data-you]")) return;
+    e.preventDefault();
+    const m = (menu = document.createElement("div"));
+    m.className = "xp-menu";
+    m.setAttribute("role", "menu");
+    m.innerHTML = `<button type="button" role="menuitem" data-act="refresh">Refresh</button><hr><button type="button" role="menuitem" data-act="props">Properties</button>`;
+    m.addEventListener("click", (ev) => {
+      const act = targetOf(ev).closest<HTMLElement>("[data-act]")?.dataset.act;
+      closeMenu();
+      if (act === "refresh") location.reload();
+      else if (act === "props") toggle(true);
+    });
+    document.body.append(m);
+    // at the pointer, kept on screen
+    m.style.left = `${Math.min(e.clientX, innerWidth - m.offsetWidth - 4)}px`;
+    m.style.top = `${Math.min(e.clientY, innerHeight - m.offsetHeight - 4)}px`;
+    m.querySelector<HTMLElement>("button")!.focus({ preventScroll: true });
+    sound?.play("ui-tick-001", { x: e.clientX, gain: 0.15 });
+  });
+  window.addEventListener("pointerdown", (e) => { if (menu && !menu.contains(targetOf(e))) closeMenu(); }, { capture: true });
+  window.addEventListener("keydown", (e) => { if (e.key === "Escape") closeMenu(); });
+  for (const type of ["scroll", "resize", "blur"]) window.addEventListener(type, closeMenu, { passive: true });
 }
 
 // ---------- saved state: the sea, and saving ----------
