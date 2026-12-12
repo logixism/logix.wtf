@@ -30,6 +30,7 @@ export type ChimeOptions = { x?: number | null; gain?: number; gap?: number; bus
 export type PadOptions = { gain?: number; attack?: number; hold?: number; release?: number; bus?: Bus; wet?: number; cutoff?: number };
 export type DroneOptions = { from: number; to: number; dur: number; gain?: number; f?: number; bus?: Bus };
 export type HornOptions = { x?: number | null; gain?: number; blasts?: number; bus?: Bus };
+export type SquawkOptions = { x?: number | null; gain?: number; calls?: number; bus?: Bus };
 export type Sound = {
   play(name: string, options?: PlayOptions): void;
   bubble(options?: BubbleOptions): void;
@@ -40,6 +41,7 @@ export type Sound = {
   // a sound that goes on until it's done or stopped: null when it can't play (sound not started, muted)
   drone(options: DroneOptions): { stop(): void } | null;
   horn(options?: HornOptions): void;
+  squawk(options?: SquawkOptions): void;
   bed(name: string, level: number): void;
   filter(bus: Bus, hz: number): void;
   send(bus: Bus, amount: number): void;
@@ -387,6 +389,39 @@ export function createSound({ base, shots, later = {}, beds, volume = 1, level: 
     done(saws[0], ...saws.slice(1), lp, g);
   };
 
+  // A seagull's call from x (screen px): `calls` short "kyow"s, each a little lower, of a raspy saw (its level
+  // fluttering fast) through a band-pass, gliding up and then falling away.
+  const squawk = ({ x = null, gain = 0.04, calls = 2, bus = "air" }: SquawkOptions = {}) => {
+    const ctx = live();
+    if (!ctx || voices >= VOICES) return;
+    const t0 = ctx.currentTime + 0.01, o = ctx.createOscillator(), lfo = ctx.createOscillator(), depth = ctx.createGain(), rasp = ctx.createGain(), bp = ctx.createBiquadFilter(), g = ctx.createGain();
+    o.type = "sawtooth";
+    lfo.frequency.value = 38;
+    depth.gain.value = 0.5;
+    rasp.gain.value = 0.5;
+    lfo.connect(depth).connect(rasp.gain);
+    bp.type = "bandpass"; bp.frequency.value = 1800; bp.Q.value = 3;
+    g.gain.value = 0;
+    o.connect(rasp).connect(bp).connect(g);
+    route(g, x, bus, 0.25);
+    let t = t0;
+    for (let i = 0; i < calls; i++) {
+      const f = 1150 * (1 - 0.06 * i), len = 0.22;
+      o.frequency.setValueAtTime(f * 0.8, t);
+      o.frequency.exponentialRampToValueAtTime(f * 1.25, t + 0.05);
+      o.frequency.exponentialRampToValueAtTime(f * 0.7, t + len);
+      g.gain.setValueAtTime(0, t);
+      g.gain.linearRampToValueAtTime(gain, t + 0.03);
+      g.gain.exponentialRampToValueAtTime(0.001, t + len);
+      t += len + 0.09;
+    }
+    o.start(t0);
+    o.stop(t);
+    lfo.start(t0);
+    lfo.stop(t);
+    done(o, lfo, depth, rasp, bp, g);
+  };
+
   // Beds loop seamlessly by overlapping copies with equal-power crossfades, each starting at a random point
   // so the loop never repeats the same way. Both only run once the context exists and the bed has loaded.
   const XF = 4, CURVE = 64;
@@ -418,7 +453,7 @@ export function createSound({ base, shots, later = {}, beds, volume = 1, level: 
 
   const ramp = (param: AudioParam, value: number, tau: number) => param.setTargetAtTime(value, ctx!.currentTime, tau);
   return {
-    play, bubble, grains, swish, chime, pad, drone, horn,
+    play, bubble, grains, swish, chime, pad, drone, horn, squawk,
     // a bed's level, 0..1 (eased)
     bed(name, level) {
       const b = bedState[name];

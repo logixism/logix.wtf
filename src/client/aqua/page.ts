@@ -1210,6 +1210,202 @@ const drawBoat = (ctx: CanvasRenderingContext2D, now: number, dt: number, cam: n
   }
 };
 
+// ---------- island ----------
+// A little palm island sits on the sea toward the right, its base faint under the water, small waves lapping
+// at it. A few seagulls (cfg.gulls) chill on its sand: they look around, peck, waddle from spot to spot, turn
+// to watch the boat go by, call now and then, and sleep through the night. Flakes tossed over the island land
+// on its sand as crumbs, and the nearest gull that's awake waddles over and gobbles them; a click on a gull
+// makes it hop and squawk. Both are moonlit at night. Haiyoooo's ocean pack (see /assets/visitors/CREDITS.md);
+// the gulls face left, the two frames a step.
+const ISLE_IMG = visitorImg("island"), GULL_IMGS = [visitorImg("gull-1"), visitorImg("gull-2")];
+// the island's sand surface (fractions of the sprite's height) at 21 points across it, measured off the sprite
+// (under the palm's trunk, levelled); the sprite's width (px), height / width, and how far down it the
+// waterline runs. Gulls are GULL_H px tall.
+const ISLE_SAND = [0.97, 0.882, 0.819, 0.768, 0.731, 0.701, 0.679, 0.661, 0.649, 0.648, 0.647, 0.646, 0.646, 0.657, 0.675, 0.697, 0.723, 0.76, 0.808, 0.871, 0.97];
+const ISLE_W = 190, ISLE_ASPECT = 271 / 226, ISLE_SINK = 0.9, GULL_H = 36, GULL_ASPECT = 122 / 155;
+// where the island is (world px): left edge, size and the sprite's top
+const isleBox = () => {
+  const W = innerWidth, w = Math.min(ISLE_W, W * 0.32), h = w * ISLE_ASPECT;
+  return { x0: W * (W < 700 ? 0.8 : 0.87) - w / 2, w, h, top: innerHeight * 0.86 - h * ISLE_SINK };
+};
+const sandFrac = (fx: number) => {
+  const k = Math.max(0, Math.min(1, fx)) * (ISLE_SAND.length - 1), i = Math.min(ISLE_SAND.length - 2, Math.floor(k));
+  return ISLE_SAND[i] + (ISLE_SAND[i + 1] - ISLE_SAND[i]) * (k - i);
+};
+// the island's sand at world x (world y), or null where there's no island
+const sandAt = (x: number) => {
+  if (!cfg.island) return null;
+  const b = isleBox(), fx = (x - b.x0) / b.w;
+  return fx < 0.05 || fx > 0.95 ? null : b.top + sandFrac(fx) * b.h;
+};
+// a sprite as moonlight shows it, darkened and blued (made once per image: canvas filters aren't in Safari)
+const MOONLIT = new Map<HTMLImageElement, HTMLCanvasElement>();
+const moonlit = (img: HTMLImageElement) => {
+  let c = MOONLIT.get(img);
+  if (!c && img.naturalWidth) {
+    c = document.createElement("canvas");
+    c.width = img.naturalWidth;
+    c.height = img.naturalHeight;
+    const g = c.getContext("2d")!;
+    g.drawImage(img, 0, 0);
+    g.globalCompositeOperation = "multiply";
+    g.fillStyle = "rgb(70 84 135)";
+    g.fillRect(0, 0, c.width, c.height);
+    g.globalCompositeOperation = "destination-in";
+    g.drawImage(img, 0, 0);
+    MOONLIT.set(img, c);
+  }
+  return c;
+};
+// draws img, with its moonlit version over it by n (0 day .. 1 night)
+const drawLit = (ctx: CanvasRenderingContext2D, img: HTMLImageElement, x: number, y: number, w: number, h: number, n: number) => {
+  ctx.drawImage(img, x, y, w, h);
+  const dark = n > 0.01 ? moonlit(img) : undefined;
+  if (!dark) return;
+  const a = ctx.globalAlpha;
+  ctx.globalAlpha = a * n;
+  ctx.drawImage(dark, x, y, w, h);
+  ctx.globalAlpha = a;
+};
+// a gull at fx (a fraction across the island) facing face (±1, -1 left), doing `state` from t0 until `until`
+// (sea clock ms); walking, toward `to`
+interface Gull { fx: number; face: number; state: "idle" | "walk" | "peck" | "hop"; to: number; t0: number; until: number }
+// a flake lying on the island's sand (world px), landed at t0
+interface IsleCrumb { x: number; y: number; color: string; t0: number }
+const gulls: Gull[] = [], isleCrumbs: IsleCrumb[] = [];
+// where each gull was drawn last frame (screen px: left, top, width, height), for clicks and the cursor
+let gullBoxes: [number, number, number, number][] = [];
+let lapAt = 0, callAt = seaNow() + rand(15000, 40000), boatSeen = false;
+const PECK_MS = 450, HOP_MS = 480, WADDLE = 26; // px/s
+// a spot for a gull near fx that keeps clear of the others (where they stand or are headed), if there is one
+const roomy = (fx: number, self?: Gull) => {
+  for (let k = 0; k < 8; k++) {
+    const at = k ? rand(0.14, 0.86) : fx;
+    if (gulls.every((g) => g === self || Math.abs((g.state === "walk" ? g.to : g.fx) - at) > 0.14)) return at;
+  }
+  return fx;
+};
+const gullAt = (x: number, y: number) => gullBoxes.findIndex(([l, t, w, h]) => x >= l && x <= l + w && y >= t && y <= t + h);
+// a click on a gull: it hops and squawks
+const shooAt = (x: number, y: number) => {
+  const i = gullAt(x, y);
+  if (i < 0) return false;
+  const g = gulls[i], now = seaNow();
+  if (g.state !== "hop") {
+    Object.assign(g, { state: "hop", t0: now, until: now + HOP_MS });
+    sound?.squawk({ x, calls: night > 0.6 ? 1 : 2 });
+  }
+  return true;
+};
+// a flake falling onto the island stays there as a crumb
+const landOnIsle = (p: Pellet, now: number) => {
+  const s = sandAt(p.x);
+  if (s === null || p.y < s || s > surfaceAt(p.x)) return false;
+  isleCrumbs.push({ x: p.x, y: s, color: p.color, t0: now });
+  sound?.play("flake", { x: p.x, gain: 0.06, rate: rand(0.8, 1), bus: "air", gap: 35 });
+  return true;
+};
+const drawIsland = (ctx: CanvasRenderingContext2D, now: number, dt: number, cam: number, V: number) => {
+  if (!cfg.island) {
+    gulls.length = isleCrumbs.length = 0;
+    gullBoxes = [];
+    return;
+  }
+  const b = isleBox(), sea = V * 0.86 - cam, n = smooth(0.3, 0.8, night), asleep = night > 0.6;
+  if (b.top - cam > V || sea + b.h * 0.2 < 0 || !ISLE_IMG.naturalWidth) {
+    gullBoxes = [];
+    return;
+  }
+  // small waves lapping at its shores
+  if (!reduced && now > lapAt) {
+    lapAt = now + rand(700, 1300);
+    glass!.ripple(b.x0 + b.w * pick([0.07, 0.93]), sea + 6, 0.07);
+  }
+  // above the waterline in full; below it faint, as if seen through the water
+  for (const under of [false, true]) {
+    ctx.save();
+    ctx.beginPath();
+    if (under) ctx.rect(b.x0, sea, b.w, b.h);
+    else ctx.rect(b.x0, b.top - cam - 10, b.w, sea - (b.top - cam) + 10);
+    ctx.clip();
+    ctx.globalAlpha = under ? 0.3 : 1;
+    drawLit(ctx, ISLE_IMG, b.x0, b.top - cam, b.w, b.h, n);
+    ctx.restore();
+  }
+  // crumbs on the sand, fading out over their last FADE_MS
+  for (let i = isleCrumbs.length - 1; i >= 0; i--) {
+    const c = isleCrumbs[i], left = Math.min(1, (cfg.foodRest * 1000 - (now - c.t0)) / FADE_MS);
+    if (left <= 0) { isleCrumbs.splice(i, 1); continue; }
+    ctx.fillStyle = "rgb(255 255 255 / .9)";
+    ctx.beginPath();
+    ctx.arc(c.x, c.y - cam, 5.5 * left, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = c.color;
+    ctx.beginPath();
+    ctx.arc(c.x, c.y - cam, 3.5 * left, 0, Math.PI * 2);
+    ctx.fill();
+  }
+  // the gulls: as many as the settings ask, spread over the sand
+  while (gulls.length < cfg.gulls) gulls.push({ fx: roomy(rand(0.15, 0.85)), face: Math.random() < 0.5 ? -1 : 1, state: "idle", to: 0, t0: now, until: now + rand(500, 3000) });
+  gulls.length = cfg.gulls;
+  const bx = boat ? boatX(boat, now) : null, watching = bx !== null && Math.abs(bx - (b.x0 + b.w / 2)) < 320;
+  if (!reduced && !asleep) {
+    // now and then one calls; one always does when the boat comes by
+    if (gulls.length && (now > callAt || (watching && !boatSeen))) {
+      callAt = now + rand(20000, 60000);
+      sound?.squawk({ x: b.x0 + b.w / 2, gain: 0.025, calls: pick([1, 2, 3]) });
+    }
+    boatSeen = watching;
+    // each crumb draws the nearest gull that isn't busy
+    for (const c of isleCrumbs) {
+      const cf = (c.x - b.x0) / b.w;
+      if (gulls.some((g) => g.state === "walk" && Math.abs(g.to - cf) < 0.01)) continue;
+      let best: Gull | null = null;
+      for (const g of gulls) if (g.state === "idle" && (!best || Math.abs(g.fx - cf) < Math.abs(best.fx - cf))) best = g;
+      if (best) Object.assign(best, { state: "walk", to: cf, t0: now, until: Infinity });
+    }
+    for (const g of gulls) {
+      if (g.state === "walk") {
+        const step = (WADDLE / b.w) * dt, d = g.to - g.fx;
+        g.face = Math.sign(d) || g.face;
+        if (Math.abs(d) <= step) {
+          g.fx = g.to;
+          // arrived: peck (a crumb here gets eaten)
+          Object.assign(g, { state: "peck", t0: now, until: now + PECK_MS });
+          const ci = isleCrumbs.findIndex((c) => Math.abs((c.x - b.x0) / b.w - g.fx) < 0.03);
+          if (ci >= 0) isleCrumbs.splice(ci, 1);
+        } else g.fx += Math.sign(d) * step;
+      } else if (now > g.until) {
+        // done: something else, now and then
+        const r = Math.random();
+        if (r < 0.4) Object.assign(g, { state: "idle", face: -g.face, t0: now, until: now + rand(1500, 4500) });
+        else if (r < 0.65) Object.assign(g, { state: "peck", t0: now, until: now + PECK_MS });
+        else if (r < 0.9) Object.assign(g, { state: "walk", to: roomy(Math.max(0.14, Math.min(0.86, g.fx + rand(-0.3, 0.3))), g), t0: now, until: Infinity });
+        else Object.assign(g, { state: "idle", t0: now, until: now + rand(3000, 8000) });
+      }
+      if (watching && g.state === "idle") g.face = Math.sign(bx! - (b.x0 + g.fx * b.w)) || g.face;
+    }
+  }
+  gullBoxes = [];
+  const gw = GULL_H * GULL_ASPECT;
+  for (const g of gulls) {
+    const x = b.x0 + g.fx * b.w, y = b.top + sandFrac(g.fx) * b.h - cam + 2;
+    const k = Math.min(1, (now - g.t0) / (g.state === "hop" ? HOP_MS : PECK_MS));
+    const lift = g.state === "hop" && now < g.until ? Math.sin(Math.PI * k) * 14 : 0;
+    const dip = g.state === "peck" && now < g.until ? Math.sin(Math.PI * k) * 0.5 : 0;
+    // a step every 140 ms while walking, with a little bob; asleep, a slow breath
+    const walking = g.state === "walk", frame = walking ? ((now / 140) | 0) % 2 : 0;
+    const bob = walking ? Math.abs(Math.sin(now / 140 * Math.PI)) * 1.2 : 0, breath = asleep ? 1 + Math.sin(now / 900 + g.fx * 20) * 0.02 : 1;
+    ctx.save();
+    ctx.translate(x, y - lift - bob);
+    ctx.scale(g.face > 0 ? -1 : 1, breath);
+    ctx.rotate(-dip);
+    drawLit(ctx, GULL_IMGS[frame], -gw / 2, -GULL_H, gw, GULL_H, n);
+    ctx.restore();
+    gullBoxes.push([x - gw / 2 - 4, y - lift - GULL_H - 4, gw + 8, GULL_H + 8]);
+  }
+};
+
 // the shooting star whose recent path (its tail and the last WISH_GRACE s) passes within 34 px of (x, y), as
 // an index into meteors; -1 if none
 const meteorNear = (x: number, y: number) => {
@@ -1273,7 +1469,7 @@ const DRAWN: Record<string, { img: string; hx: number; hy: number; tilt?: [numbe
 const LINKISH = "a, button, .counter .ok, .vol-pop input, .cheat input, .cheat select";
 const sceneCursor = (x: number, y: number) =>
   meteorNear(x, y) >= 0 ? "wish"
-  : boatHit(x, y) ? "link"
+  : boatHit(x, y) || gullAt(x, y) >= 0 ? "link"
   : onSkyBody(x, y) ? "time"
   : y + camera() > floorAt(x) - 6 ? "shovel"
   : y > waterline() ? "water"
@@ -1351,7 +1547,7 @@ const sceneCursor = (x: number, y: number) =>
 window.addEventListener("pointerdown", (e) => {
   if (e.button !== 0 || targetOf(e).closest("a, button, .xp")) return;
   const x = e.clientX;
-  if (wishAt(x, e.clientY) || tootAt(x, e.clientY)) return;
+  if (wishAt(x, e.clientY) || tootAt(x, e.clientY) || shooAt(x, e.clientY)) return;
   if (onSkyBody(x, e.clientY)) {
     flipped = { night: nightTarget() >= 0.5 ? 0 : 1, clockNight: clockNight() >= 0.5 };
     if (flipped.night) {
@@ -1943,6 +2139,7 @@ const drawFish = (ctx: CanvasRenderingContext2D) => {
   drawMeteors(ctx, now, cam, V, W);
   drawFireflies(ctx, now, dt, cam, V, W);
   drawPlane(ctx, now, cam, V, W);
+  drawIsland(ctx, now, dt, cam, V);
   drawBoat(ctx, now, dt, cam, V, W);
 
   for (let i = pellets.length - 1; i >= 0; i--) {
@@ -1952,6 +2149,8 @@ const drawFish = (ctx: CanvasRenderingContext2D) => {
       p.vy += GRAVITY * dt;
       p.x += p.vx * dt;
       p.y += p.vy * dt;
+      // (or onto the island, where it stays for the gulls)
+      if (landOnIsle(p, now)) { pellets.splice(i, 1); continue; }
       if (p.y >= V * 0.8 && p.y >= surfaceAt(p.x)) {
         p.air = false;
         glass!.ripple(p.x, p.y - cam + 6, 0.5);
