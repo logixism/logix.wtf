@@ -69,7 +69,7 @@ export function getActivityPresentation(
     icon: theme.icon,
     ...(imageUrl === undefined ? {} : { imageUrl }),
     label: historical
-      ? `Was ${theme.label.replace(/ for$/, "").toLowerCase()} last`
+      ? `Was ${theme.label.replace(/ (to|on)$/, "").toLowerCase()} last`
       : theme.label,
     name: cyrlat(activity.name),
     progressMode: hasTotal ? "determinate" : "indeterminate",

@@ -50,19 +50,19 @@ export const SOCIAL_LINKS: SocialLink[] = [
 
 export const ACTIVITY_THEMES: Record<ActivityType, ActivityTheme> = {
   playing: {
-    label: "Playing for",
+    label: "Playing",
     icon: "stadia_controller",
   },
   listening: {
-    label: "Listening for",
+    label: "Listening to",
     icon: "graphic_eq",
   },
   watching: {
-    label: "Watching for",
+    label: "Watching",
     icon: "movie",
   },
   coding: {
-    label: "Working for",
+    label: "Working on",
     icon: "code",
   },
 };
