@@ -14,7 +14,7 @@ export const DEFAULTS = {
   fishSpeed: 1,
   plump: 60,
   island: 1,
-  gulls: 3,
+  gulls: 2,
   maxFry: 12,
   growMin: 4,
   broodGap: 90,
