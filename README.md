@@ -1,6 +1,17 @@
 # logix.wtf
 
-Astro SSR site with Material 3 Expressive web components. Use Bun **1.4.4**, matching `packageManager` and both Docker stages. Install with `bun install --frozen-lockfile`; run `bun run dev` or build with `bun run build`.
+Astro SSR site. Use Bun **1.4.4**, matching `packageManager` and both Docker stages. Install with `bun install --frozen-lockfile`; run `bun run dev` or build with `bun run build`.
+
+## Homepage
+
+A Frutiger Aero / Windows XP aquarium: a WebGL pixel-art scene (sky, hills, sea) with fish, plants, day and night, weather and sound, and the content in draggable XP windows. Visitors click the sky to drop fish food, the water for bubbles, the sand to plant things, and the sun or moon to switch day and night; `?rain` starts a storm right away.
+
+- `src/pages/index.astro`, `src/aqua.css`: markup and styles. The server renders the live presence (media player, status bead) and records the page view shown on the odometer.
+- `src/client/aqua/`: `page.ts` (scene, fish, interaction, weather, windows), `scene.ts` (the scene shader), `glass.ts` (WebGL renderer), `sound.ts` (Web Audio engine), `presence.ts` (live updates from `/api/presence`).
+- `src/pages/api/views.ts`: "Count me again" on the odometer adds a view (once per 3 s per address).
+- `public/assets/`: fish sprites, cursors, sounds, font and caustics; sources and licenses in each folder's `CREDITS.md` / `OFL-TitanOne.txt`. `public/og.png` is the link preview, the favicons are the orange fish.
+
+The CSP allows no inline style attributes, so per-element values live in the stylesheet or are set from script.
 
 ## Unlisted map viewer
 
