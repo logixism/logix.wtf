@@ -113,14 +113,15 @@ body::after {
 .aqua .icon { font-size: 1.3rem; position: relative; }
 .aqua span { position: relative; }
 
-/* The avatar: a glass orb holding the picture in a gel porthole. Script sets, on .orb-wrap, the pointer's
-   pull (--px/--py, -1..1: the orb tilts toward it, its highlight slides along and the porthole shifts the
-   other way), and on <html> --night and --rain (0..1: a bioluminescent glow at night, drops running down the
-   glass in the rain). Glass lives in CSS so the compositor scrolls it together with the page. */
-.orb-wrap { --px: 0; --py: 0; position: relative; justify-self: center; width: min(23rem, 72vw); aspect-ratio: 1; perspective: 900px; }
+/* The avatar: a glass orb holding the picture in a gel porthole. Script sets, on .orb-wrap, where the
+   pointer is (--px/--py, -1..1; the light on the glass slides toward it, eased), and on <html> --night and
+   --rain (0..1: a bioluminescent glow at night, drops running down the glass in the rain). Glass lives in CSS
+   so the compositor scrolls it together with the page. */
+@property --px { syntax: "<number>"; inherits: true; initial-value: 0; }
+@property --py { syntax: "<number>"; inherits: true; initial-value: 0; }
+.orb-wrap { position: relative; justify-self: center; width: min(23rem, 72vw); aspect-ratio: 1; transition: --px .6s cubic-bezier(.2, .8, .3, 1), --py .6s cubic-bezier(.2, .8, .3, 1); }
 .orb {
   position: absolute; inset: 9%; border-radius: 50%; display: grid; place-items: center; animation: bob 7s ease-in-out infinite;
-  transform: rotateY(calc(var(--px) * 12deg)) rotateX(calc(var(--py) * -12deg)); transition: transform .6s cubic-bezier(.2, .8, .3, 1);
   background: radial-gradient(circle at 50% 50%, rgb(255 255 255 / .04) 55%, rgb(190 245 255 / .3) 82%, rgb(255 255 255 / .6) 100%);
   -webkit-backdrop-filter: blur(3px) saturate(1.5) brightness(1.08); backdrop-filter: blur(3px) saturate(1.5) brightness(1.08);
   box-shadow: inset 0 0 0 2px rgb(255 255 255 / .8), inset 0 -18px 40px rgb(140 255 200 / .35), inset 0 10px 30px rgb(255 255 255 / .35), 0 24px 50px rgb(0 40 120 / .3),
@@ -140,7 +141,6 @@ body::after {
   background: radial-gradient(ellipse 60% 22% at 50% 4%, rgb(255 255 255 / .95), transparent 70%), linear-gradient(#dff7ff, #6cc8ff 28%, #0b57cc 72%, #4cb8ff);
   box-shadow: inset 0 0 0 1px rgb(255 255 255 / .7), 0 0 0 1px rgb(10 60 150 / .5), 0 12px 30px rgb(0 50 140 / .45),
     0 0 calc(var(--night, 0) * 24px) rgb(120 255 230 / calc(var(--night, 0) * .7));
-  translate: calc(var(--px) * -8px) calc(var(--py) * -8px); transition: translate .6s cubic-bezier(.2, .8, .3, 1);
 }
 .porthole img { display: block; width: 100%; height: 100%; border-radius: 50%; object-fit: cover; }
 .porthole::after, .caustics { content: ""; position: absolute; inset: 7px; border-radius: 50%; pointer-events: none; }
@@ -162,7 +162,6 @@ body::after {
   position: absolute; right: 17%; bottom: 17%; width: 13%; aspect-ratio: 1; border-radius: 50%;
   background: radial-gradient(circle at 50% 118%, rgb(255 255 255 / .65), transparent 55%), radial-gradient(circle at 50% 30%, var(--c1), var(--c2) 75%);
   box-shadow: 0 0 0 3px rgb(255 255 255 / .92), 0 0 0 4px rgb(0 60 140 / .3), 0 4px 10px rgb(0 40 100 / .35);
-  translate: calc(var(--px) * -8px) calc(var(--py) * -8px); transition: translate .6s cubic-bezier(.2, .8, .3, 1);
 }
 .status::after { content: ""; position: absolute; inset: 8% 20% 52%; border-radius: 50%; background: linear-gradient(rgb(255 255 255 / .95), rgb(255 255 255 / .1)); }
 .status[data-status="idle"] { --c1: #fff4a6; --c2: #e39a00; }
@@ -1044,8 +1043,9 @@ const skyBody = () => {
 const onSkyBody = (x, y) => { const b = skyBody(); return Math.hypot(x - b.x, y - b.y) < b.r && y < waterline(); };
 
 // ---------- avatar ----------
-// The orb leans toward the mouse (within about 1.5 orb widths), see the .orb-wrap CSS; with reduced motion it
-// holds still. Night and rain reach it through --night / --rain, set with the weather below.
+// The light on the orb's glass slides toward the mouse (within about 1.5 orb widths), see the .orb-wrap CSS;
+// with reduced motion it holds still. Night and rain reach it through --night / --rain, set with the weather
+// below.
 {
   const wrap = document.querySelector(".orb-wrap");
   if (!reduced) {
