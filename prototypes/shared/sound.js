@@ -1,0 +1,310 @@
+// Web Audio sound for the prototypes: sampled one-shots and looping ambience beds (mp3s under `base`) plus a
+// few synthesized voices (bubbles, a flake sprinkle, a water swish, glass chimes, a soft pad).
+//
+// Everything plays through one of three buses, each a low-pass filter and a send to a shared reverb:
+//   ui    - on the glass (clicks, windows)
+//   air   - above the water
+//   water - in the sea
+// The page moves the filters and sends as the view changes (see filter / send), e.g. muffling the air when
+// the view goes underwater.
+//
+// Browsers only allow audio after a user gesture, so the AudioContext is created on the first click, tap or
+// key press. The one-shots are fetched and decoded before that, on an OfflineAudioContext (which needs no
+// gesture), so the very first click already makes a sound. Beds load after that first gesture.
+//
+//   shots: { name: variants }  -> files `${name}.mp3`, or `${name}-1.mp3`..`${name}-n.mp3` with n > 1
+//   beds:  { name: bus }       -> looping `${name}.mp3`, silent until given a level with bed()
+//
+// `volume` scales everything. Returns null without Web Audio. The mute choice persists in localStorage
+// under `storeKey`.
+export function createSound({ base, shots, beds, volume = 1, storeKey = "sound" }) {
+  const AC = window.AudioContext || window.webkitAudioContext;
+  if (!AC || !window.OfflineAudioContext) return null;
+
+  const rand = (a, b) => a + Math.random() * (b - a);
+  const decoder = new OfflineAudioContext(1, 1, 44100);
+  const load = async (file) => {
+    const buf = await decoder.decodeAudioData(await (await fetch(base + file)).arrayBuffer());
+    // skip the codec's leading silence (mp3 frames start padded), so a sound lands with its visual
+    const d = buf.getChannelData(0);
+    let i = 0;
+    while (i < d.length && Math.abs(d[i]) < 0.002) i++;
+    return { buf, start: Math.max(0, i - 32) / buf.sampleRate };
+  };
+  const samples = new Map(); // name -> variants [{ buf, start }]
+  const preload = () => {
+    for (const [name, n] of Object.entries(shots)) {
+      const files = n > 1 ? Array.from({ length: n }, (_, i) => `${name}-${i + 1}.mp3`) : [`${name}.mp3`];
+      Promise.all(files.map(load)).then((v) => samples.set(name, v), () => {});
+    }
+  };
+  if (document.readyState === "complete") setTimeout(preload, 300);
+  else addEventListener("load", () => setTimeout(preload, 300), { once: true });
+
+  let ctx = null, master, verb, noise;
+  const buses = {};
+  const bedState = Object.fromEntries(Object.entries(beds).map(([name, bus]) => [name, { bus, level: 0, buf: null, gain: null, srcs: new Set(), timer: 0 }]));
+  let muted = localStorage.getItem(storeKey) === "off", frozen = false;
+  // a fresh context may still be starting; sounds scheduled meanwhile play as soon as it runs
+  const live = () => ctx && ctx.state !== "closed" && !muted && !document.hidden;
+
+  // a synthetic room: decaying noise that darkens as it fades, 2.6s
+  const impulse = (secs) => {
+    const n = Math.round(secs * ctx.sampleRate), pre = Math.round(0.012 * ctx.sampleRate), b = ctx.createBuffer(2, n, ctx.sampleRate);
+    for (let c = 0; c < 2; c++) {
+      const d = b.getChannelData(c);
+      let lp = 0;
+      for (let i = pre; i < n; i++) {
+        const t = i / n;
+        lp += (Math.random() * 2 - 1 - lp) * (0.85 - 0.8 * t);
+        d[i] = lp * Math.exp(-6.9 * t);
+      }
+    }
+    return b;
+  };
+
+  const start = () => {
+    if (ctx) {
+      if (ctx.state === "suspended" && !muted && !document.hidden) ctx.resume();
+      return;
+    }
+    ctx = new AC({ latencyHint: "interactive" });
+    master = ctx.createGain();
+    master.gain.value = muted ? 0 : volume;
+    // gentle glue and a ceiling, so a flurry of splashes never clips
+    const comp = ctx.createDynamicsCompressor();
+    comp.threshold.value = -16; comp.knee.value = 12; comp.ratio.value = 4; comp.attack.value = 0.004; comp.release.value = 0.25;
+    master.connect(comp).connect(ctx.destination);
+    verb = ctx.createConvolver();
+    verb.buffer = impulse(2.6);
+    verb.connect(master);
+    for (const name of ["ui", "air", "water"]) {
+      const input = ctx.createGain(), filter = ctx.createBiquadFilter(), send = ctx.createGain();
+      filter.type = "lowpass"; filter.frequency.value = 20000; filter.Q.value = 0.5;
+      send.gain.value = 0.08;
+      input.connect(filter).connect(master);
+      input.connect(send).connect(verb);
+      buses[name] = { input, filter, send };
+    }
+    noise = ctx.createBuffer(1, ctx.sampleRate, ctx.sampleRate);
+    const nd = noise.getChannelData(0);
+    for (let i = 0; i < nd.length; i++) nd[i] = Math.random() * 2 - 1;
+    for (const [name, b] of Object.entries(bedState)) {
+      b.gain = ctx.createGain();
+      b.gain.gain.value = 0;
+      // fade in to whatever level the page asked for before the first gesture
+      b.gain.gain.setTargetAtTime(b.level, ctx.currentTime, 1.2);
+      b.gain.connect(buses[b.bus].input);
+      load(`${name}.mp3`).then(({ buf }) => { b.buf = buf; if (!frozen) loop(b, rand(0, buf.duration * 0.6)); }, () => {});
+    }
+    if (muted) ctx.suspend();
+  };
+  // pointerdown is a user activation for mice, touchend for touch; keydown for keyboards
+  for (const type of ["pointerdown", "touchend", "keydown"]) addEventListener(type, start, { capture: true, passive: true });
+  document.addEventListener("visibilitychange", () => {
+    if (!ctx || muted) return;
+    document.hidden ? ctx.suspend() : ctx.resume();
+  });
+
+  // (x in screen px) pans across the stereo field; `wet` adds extra reverb on top of the bus's send
+  const route = (node, x, bus, wet) => {
+    let out = node;
+    if (x != null) {
+      const p = ctx.createStereoPanner();
+      p.pan.value = Math.max(-1, Math.min(1, (x / innerWidth) * 2 - 1)) * 0.7;
+      out = out.connect(p);
+    }
+    out.connect(buses[bus].input);
+    if (wet) {
+      const w = ctx.createGain();
+      w.gain.value = wet;
+      out.connect(w).connect(verb);
+    }
+  };
+  let voices = 0;
+  const lastPlayed = new Map();
+  const VOICES = 32;
+  const done = (src, ...nodes) => { voices++; src.onended = () => { voices--; for (const n of nodes) n.disconnect(); }; };
+
+  // a sample: a random variant, `gap` ms apart at least (per name), `delay` s from now
+  const play = (name, { x = null, gain = 1, rate = 1, bus = "ui", delay = 0, gap = 30, wet = 0 } = {}) => {
+    const set = samples.get(name);
+    if (!live() || !set || voices >= VOICES) return;
+    const now = ctx.currentTime;
+    if (gap && now - (lastPlayed.get(name) ?? -1) < gap / 1000) return;
+    lastPlayed.set(name, now);
+    const v = set[(Math.random() * set.length) | 0], src = ctx.createBufferSource(), g = ctx.createGain();
+    src.buffer = v.buf;
+    src.playbackRate.value = rate;
+    g.gain.value = gain;
+    route(src.connect(g), x, bus, wet);
+    src.start(now + delay, v.start);
+    done(src, g);
+  };
+
+  // A bubble rings as a sine that rises in pitch while it decays; bigger (lower) bubbles ring longer.
+  const bubble = ({ x = null, f = 600, gain = 0.2, bus = "water", delay = 0, wet = 0 } = {}) => {
+    if (!live() || voices >= VOICES) return;
+    const t = ctx.currentTime + delay, dur = 0.035 + 22 / f, o = ctx.createOscillator(), g = ctx.createGain();
+    o.frequency.setValueAtTime(f, t);
+    o.frequency.exponentialRampToValueAtTime(f * 1.8, t + dur);
+    g.gain.setValueAtTime(0, t);
+    g.gain.linearRampToValueAtTime(gain, t + 0.004);
+    g.gain.exponentialRampToValueAtTime(0.0005, t + dur);
+    route(o.connect(g), x, bus, wet);
+    o.start(t);
+    o.stop(t + dur + 0.02);
+    done(o, g);
+  };
+
+  // short bursts of filtered noise: `n` grains over `spread` s, band-passed around `lo`..`hi` Hz
+  const grains = ({ x = null, n = 6, spread = 0.15, lo = 3500, hi = 7500, gain = 0.1, len = [0.008, 0.022], bus = "air", delay = 0 } = {}) => {
+    if (!live()) return;
+    for (let i = 0; i < n && voices < VOICES; i++) {
+      const t = ctx.currentTime + delay + rand(0, spread), d = rand(len[0], len[1]);
+      const src = ctx.createBufferSource(), bp = ctx.createBiquadFilter(), g = ctx.createGain();
+      src.buffer = noise;
+      bp.type = "bandpass"; bp.frequency.value = rand(lo, hi); bp.Q.value = 1.6;
+      g.gain.setValueAtTime(0, t);
+      g.gain.linearRampToValueAtTime(gain * rand(0.5, 1), t + 0.001);
+      g.gain.exponentialRampToValueAtTime(0.0005, t + d);
+      route(src.connect(bp).connect(g), x, bus);
+      src.start(t, rand(0, 0.9), d + 0.01);
+      done(src, bp, g);
+    }
+  };
+
+  // a soft swish through the water: noise swept down through a band-pass
+  const swish = ({ x = null, gain = 0.1, bus = "water", from = 1500, to = 320, dur = 0.24 } = {}) => {
+    if (!live() || voices >= VOICES) return;
+    const t = ctx.currentTime, src = ctx.createBufferSource(), bp = ctx.createBiquadFilter(), g = ctx.createGain();
+    src.buffer = noise;
+    bp.type = "bandpass"; bp.Q.value = 0.9;
+    bp.frequency.setValueAtTime(from, t);
+    bp.frequency.exponentialRampToValueAtTime(to, t + dur);
+    g.gain.setValueAtTime(0, t);
+    g.gain.linearRampToValueAtTime(gain, t + dur * 0.25);
+    g.gain.exponentialRampToValueAtTime(0.0005, t + dur);
+    route(src.connect(bp).connect(g), x, bus);
+    src.start(t, rand(0, 0.7), dur + 0.02);
+    done(src, bp, g);
+  };
+
+  // Glass chimes: each note a sine with two quickly fading inharmonic partials (glass, not a piano),
+  // `gap` s apart, through plenty of reverb.
+  const chime = (notes, { x = null, gain = 0.1, gap = 0.11, bus = "ui", wet = 0.5, decay = 1.8, delay = 0 } = {}) => {
+    if (!live()) return;
+    notes.forEach((f, i) => {
+      if (voices >= VOICES) return;
+      const t = ctx.currentTime + delay + i * gap, g = ctx.createGain();
+      g.gain.value = gain * rand(0.85, 1);
+      route(g, x, bus, wet);
+      for (const [ratio, amp, len] of [[1, 1, decay], [2.76, 0.28, decay * 0.35], [5.4, 0.1, decay * 0.15]]) {
+        const o = ctx.createOscillator(), a = ctx.createGain();
+        o.frequency.value = f * ratio;
+        a.gain.setValueAtTime(0, t);
+        a.gain.linearRampToValueAtTime(amp, t + 0.006);
+        a.gain.exponentialRampToValueAtTime(0.0003, t + len);
+        o.connect(a).connect(g);
+        o.start(t);
+        o.stop(t + len + 0.05);
+        done(o, a);
+      }
+      setTimeout(() => g.disconnect(), (delay + i * gap + decay + 0.3) * 1000);
+    });
+  };
+
+  // a slow, warm chord under a moment (detuned triangles through a low-pass)
+  const pad = (notes, { gain = 0.05, attack = 1.2, hold = 0.8, release = 2.8, bus = "ui", wet = 0.4, cutoff = 900 } = {}) => {
+    if (!live()) return;
+    const t = ctx.currentTime, lp = ctx.createBiquadFilter(), g = ctx.createGain(), end = t + attack + hold + release;
+    lp.type = "lowpass"; lp.frequency.value = cutoff;
+    g.gain.setValueAtTime(0, t);
+    g.gain.linearRampToValueAtTime(gain, t + attack);
+    g.gain.setValueAtTime(gain, t + attack + hold);
+    g.gain.exponentialRampToValueAtTime(0.0003, end);
+    route(lp.connect(g), null, bus, wet);
+    for (const f of notes) for (const cents of [-7, 7]) {
+      const o = ctx.createOscillator();
+      o.type = "triangle"; o.frequency.value = f; o.detune.value = cents;
+      o.connect(lp);
+      o.start(t);
+      o.stop(end + 0.05);
+      done(o);
+    }
+    setTimeout(() => { lp.disconnect(); g.disconnect(); }, (end - t + 0.2) * 1000);
+  };
+
+  // Beds loop seamlessly by overlapping copies with equal-power crossfades, each starting at a random point
+  // so the loop never repeats the same way.
+  const XF = 4, CURVE = 64;
+  const fadeIn = Float32Array.from({ length: CURVE }, (_, i) => Math.sin(((i / (CURVE - 1)) * Math.PI) / 2));
+  const fadeOut = fadeIn.slice().reverse();
+  const loop = (b, offset, rate = 1) => {
+    const when = ctx.currentTime + 0.05, src = ctx.createBufferSource(), g = ctx.createGain(), len = b.buf.duration - offset;
+    src.buffer = b.buf;
+    if (rate !== 1) {
+      // spinning back up after a pause
+      src.playbackRate.setValueAtTime(rate, when);
+      src.playbackRate.setTargetAtTime(1, when, 0.15);
+    }
+    g.gain.value = 0;
+    g.gain.setValueCurveAtTime(fadeIn, when, rate !== 1 ? 0.3 : XF);
+    g.gain.setValueCurveAtTime(fadeOut, when + len - XF, XF);
+    src.connect(g).connect(b.gain);
+    src.start(when, offset);
+    b.srcs.add(src);
+    src.onended = () => { b.srcs.delete(src); g.disconnect(); };
+    b.timer = setTimeout(() => loop(b, rand(0, b.buf.duration * 0.5)), (len - XF) * 1000);
+  };
+
+  const ramp = (param, value, tau) => param.setTargetAtTime(value, ctx.currentTime, tau);
+  return {
+    play, bubble, grains, swish, chime, pad,
+    // a bed's level, 0..1 (eased)
+    bed(name, level) {
+      const b = bedState[name];
+      if (Math.abs(level - b.level) < 0.002) return;
+      b.level = level;
+      if (ctx && !frozen) ramp(b.gain.gain, level, 0.5);
+    },
+    // a bus's low-pass cutoff in Hz, and how much of it goes to the reverb
+    filter(bus, hz) { if (ctx) ramp(buses[bus].filter.frequency, hz, 0.08); },
+    send(bus, amount) { if (ctx) ramp(buses[bus].send.gain, amount, 0.1); },
+    // a tape stop: the beds slow down and fade out, then spin back up on unfreeze
+    freeze(on) {
+      if (on === frozen) return;
+      frozen = on;
+      if (!ctx) return;
+      for (const b of Object.values(bedState)) {
+        if (!b.buf) continue;
+        if (on) {
+          clearTimeout(b.timer);
+          for (const s of b.srcs) {
+            s.playbackRate.setTargetAtTime(0.2, ctx.currentTime, 0.25);
+            s.stop(ctx.currentTime + 0.9);
+          }
+          ramp(b.gain.gain, 0, 0.22);
+        } else {
+          loop(b, rand(0, b.buf.duration * 0.5), 0.35);
+          ramp(b.gain.gain, b.level, 0.2);
+        }
+      }
+    },
+    get muted() { return muted; },
+    setMuted(m) {
+      muted = m;
+      localStorage.setItem(storeKey, m ? "off" : "on");
+      if (!ctx) return;
+      if (m) {
+        // after a beat, so the click that muted it is still heard
+        master.gain.setTargetAtTime(0, ctx.currentTime + 0.12, 0.04);
+        setTimeout(() => muted && ctx.suspend(), 400);
+      } else {
+        ctx.resume();
+        master.gain.cancelScheduledValues(ctx.currentTime);
+        ramp(master.gain, volume, 0.05);
+      }
+    },
+  };
+}

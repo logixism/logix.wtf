@@ -179,6 +179,12 @@ body::after {
 .tbtn.big:hover { scale: 1.06; }
 .tbtn.big:active { scale: .94; }
 .tbtn.big:focus-visible { outline: 2px dotted #0a46b8; outline-offset: 3px; }
+/* sound on / off */
+button.tbtn { border: 0; padding: 0; transition: scale .3s var(--spring), color .2s; }
+button.tbtn:hover { scale: 1.06; color: #0a46b8; }
+button.tbtn:active { scale: .94; }
+button.tbtn:focus-visible { outline: 2px dotted #0a46b8; outline-offset: 3px; }
+button.tbtn[aria-pressed="false"] { color: #98a6b8; }
 /* screensaver (script): after a minute idle the page fades away and the view drifts through the aquarium */
 .desk, .dock { transition: opacity 1.2s; }
 html.screensaver .desk, html.screensaver .dock { opacity: 0; pointer-events: none; }
@@ -452,6 +458,7 @@ html[data-activity="idle"] .lcd-link { display: none; }
           <span class="tbtn icon" aria-hidden="true">skip_previous</span>
           <button type="button" class="tbtn big" data-pause aria-label="Pause the sea" aria-pressed="false"><span class="icon" aria-hidden="true">pause</span></button>
           <span class="tbtn icon" aria-hidden="true">skip_next</span>
+          <button type="button" class="tbtn" data-sound aria-label="Sound" aria-pressed="true"><span class="icon" aria-hidden="true">volume_up</span></button>
         </div>
         <div class="lcd">
           <img class="lcd-art" data-act-art alt="" />
@@ -523,9 +530,41 @@ html[data-activity="idle"] .lcd-link { display: none; }
 
 <script type="module">
 import { createAquaGlass } from "./shared/glass.js";
+import { createSound } from "./shared/sound.js";
 import "./shared/content.js";
 
 const reduced = matchMedia("(prefers-reduced-motion: reduce)").matches;
+const rand = (a, b) => a + Math.random() * (b - a);
+
+// ---------- sound ----------
+// CC0 recordings (assets/sound, see CREDITS.md) plus a few synthesized voices, through shared/sound.js:
+// `ui` sounds sit on the glass, `air` ones above the water and `water` ones in the sea. Where the view is
+// sets the mix (see the end of this script): the air muffles as you go under, the sea is muffled from above.
+const sound = createSound({
+  base: "assets/sound/",
+  storeKey: "aqua-sound",
+  volume: 0.55,
+  shots: {
+    "splash-in": 3, "splash-out": 3, flake: 3, bubbles: 5, "bubble-form": 1, pop: 2, sand: 1, crunch: 3, drip: 4,
+    "ui-tick-001": 1, "ui-tick-002": 1, "ui-select-001": 1, "ui-glass-001": 1, "ui-minimize-001": 1,
+    "ui-maximize-001": 1, "ui-switch-002": 1, "ui-toggle-001": 1, "ui-toggle-002": 1,
+  },
+  beds: { "bed-under": "water", "bed-day": "air", "bed-night": "air" },
+});
+// hovering a link or button ticks softly; following a link drips
+{
+  let hovered = null;
+  addEventListener("pointerover", (e) => {
+    if (e.pointerType !== "mouse") return;
+    const el = e.target.closest("a, button");
+    if (el === hovered) return;
+    hovered = el;
+    if (el && !el.disabled) sound?.play("ui-tick-002", { x: e.clientX, gain: 0.05, rate: rand(0.95, 1.08), gap: 60 });
+  }, { passive: true });
+  addEventListener("click", (e) => {
+    if (e.target.closest("a")) sound?.play("drip", { x: e.clientX, gain: 0.3 });
+  });
+}
 
 // rotating name: depth and chrome face swap together so the extrusion never lags the letters
 {
@@ -558,10 +597,18 @@ const drums = Array.from({ length: DRUMS }, () => {
 });
 const showCount = ({ stagger = 0, duration = "" } = {}) => {
   const ds = String(count).padStart(DRUMS, "0").slice(-DRUMS);
+  const odoX = odo.getBoundingClientRect().left, secs = parseFloat(duration) || 2.4; // .drum b's transition
   drums.forEach((dr, i) => {
     const next = Number(ds[i]);
     if (next === dr.d) return;
     const wrap = dr.d === 9 && next === 0;
+    // the drum ratchets once per digit it rolls past, quick at first then slowing as the spring settles
+    // (ticks spaced on an ease-out cubic over the first ~45% of the transition)
+    const steps = (next - dr.d + 10) % 10;
+    for (let k = 1; k <= steps; k++) {
+      const delay = (stagger * i) / 1000 + secs * 0.45 * (1 - (1 - k / steps) ** (1 / 3));
+      sound?.play("ui-tick-001", { x: odoX + 24 * i, gain: 0.14, rate: 1 + i * 0.04 + rand(-0.03, 0.03), delay, gap: 0 });
+    }
     dr.d = next;
     const spin = () => {
       dr.b.style.transitionDuration = duration;
@@ -577,9 +624,11 @@ const showCount = ({ stagger = 0, duration = "" } = {}) => {
   });
   odo.setAttribute("aria-label", `${count.toLocaleString("en")} page views`);
 };
-document.querySelector(".counter .ok").addEventListener("click", () => {
+document.querySelector(".counter .ok").addEventListener("click", (e) => {
   count++;
   showCount({ duration: ".7s" });
+  sound?.play("drip", { x: e.clientX, gain: 0.3 });
+  sound?.play("ui-glass-001", { gain: 0.2, delay: 0.32 });
 });
 
 // scroll reveal
@@ -603,6 +652,7 @@ for (const win of document.querySelectorAll(".xp")) {
     const s = getComputedStyle(win);
     start = { x: e.clientX, y: e.clientY, dx: parseFloat(s.getPropertyValue("--dx")) || 0, dy: parseFloat(s.getPropertyValue("--dy")) || 0 };
     win.style.zIndex = ++z; win.classList.add("dragging"); bar.setPointerCapture(e.pointerId);
+    sound?.play("ui-select-001", { x: e.clientX, gain: 0.18 });
   });
   bar.addEventListener("pointermove", (e) => {
     if (!start) return;
@@ -782,7 +832,6 @@ const camera = () => progress() * innerHeight * 0.95;
 const waterline = () => innerHeight * 0.86 - camera();
 // the sea floor at x, in world px (mirrors floorY in the shader)
 const floorAt = (x) => innerHeight * 1.84 + Math.sin(x * 0.008) * 14 + Math.sin(x * 0.03) * 4;
-const rand = (a, b) => a + Math.random() * (b - a);
 const smooth = (a, b, x) => { const k = Math.min(1, Math.max(0, (x - a) / (b - a))); return k * k * (3 - 2 * k); };
 
 // ---------- sea clock ----------
@@ -932,6 +981,11 @@ const PLANT_COLORS = { // [body, highlight]
 };
 const plants = [], bits = [];
 const pick = (list) => list[(Math.random() * list.length) | 0];
+// how loud something at world y is: full on screen, fading to 15% a screen away (still heard, muffled)
+const heard = (wy) => {
+  const y = wy - camera(), V = innerHeight;
+  return 1 - 0.85 * smooth(0, V * 0.6, Math.max(-y, y - V));
+};
 // Shapes stay chunky (≥ 2 scene pixels wide) so they survive the 3px pixelation.
 // branching coral: segments [x1, y1, x2, y2, width, isTip] growing up from (x, y)
 const growCoral = (out, x, y, ang, len, w, depth) => {
@@ -939,8 +993,15 @@ const growCoral = (out, x, y, ang, len, w, depth) => {
   out.push([x, y, x2, y2, w, depth === 0]);
   if (depth > 0) for (let i = Math.random() < 0.3 ? 3 : 2; i > 0; i--) growCoral(out, x2, y2, ang + rand(-0.7, 0.7), len * rand(0.6, 0.8), w * 0.7, depth - 1);
 };
+// a plant sounds as it blooms: a muffled sand thump, a bubble and a glass arpeggio in C major pentatonic,
+// lowest for kelp, highest for grass
+const PLANT_NOTES = { kelp: [392, 523.3, 587.3], coral: [523.3, 659.3, 784], anemone: [659.3, 784, 1046.5], grass: [784, 1046.5, 1174.7] };
 const plantAt = (x) => {
-  if (plants.length >= MAX_PLANTS) return;
+  if (plants.length >= MAX_PLANTS) {
+    // the sand takes no more: just a dull thump
+    sound?.play("sand", { x, gain: 0.35, rate: 0.75, bus: "water" });
+    return;
+  }
   const kind = pick(["kelp", "kelp", "coral", "coral", "anemone", "grass"]);
   const [main, light] = pick(PLANT_COLORS[kind]);
   const p = { kind, main, light, x, born: seaNow(), size: 1, h: 0, parts: [] };
@@ -959,6 +1020,9 @@ const plantAt = (x) => {
     for (let i = 0; i < n; i++) p.parts.push({ a: -1.1 + (2.2 * i) / (n - 1), len: p.h * rand(0.7, 1), ph: rand(0, 6.3) });
   }
   plants.push(p);
+  sound?.play("sand", { x, gain: 0.5, rate: rand(0.9, 1.1), bus: "water" });
+  sound?.bubble({ x, f: rand(350, 450), gain: 0.1, delay: 0.05 });
+  sound?.chime(PLANT_NOTES[kind], { x, gain: 0.05, gap: 0.07, bus: "water", wet: 0.45, decay: 1.2, delay: 0.08 });
 };
 // pops in over 1.2s with a little overshoot, then shrinks as it's eaten
 const plantScale = (p, now) => {
@@ -1064,16 +1128,35 @@ const drawPlant = (ctx, p, t, now, cam) => {
 
 addEventListener("pointerdown", (e) => {
   if (e.button !== 0 || e.target.closest("a, button, .xp")) return;
-  if (onSkyBody(e.clientX, e.clientY)) { nightTarget = nightTarget ? 0 : 1; return; }
-  if (e.clientY + camera() > floorAt(e.clientX) - 6) { plantAt(e.clientX); return; }
-  if (e.clientY > waterline()) dropFood(e.clientX, e.clientY, false);
-  else {
-    for (let i = 0; i < 3; i++) dropFood(e.clientX + rand(-6, 6), e.clientY, true, rand(-50, 50), rand(-160, -40));
+  const x = e.clientX;
+  if (onSkyBody(x, e.clientY)) {
+    nightTarget = nightTarget ? 0 : 1;
+    if (nightTarget) {
+      // dusk: a glass arpeggio falling into a warm, low chord
+      sound?.chime([1318.5, 1108.7, 880, 659.3, 554.4], { x, gain: 0.09, gap: 0.13, wet: 0.7, decay: 2.4 });
+      sound?.pad([220, 277.2, 329.6], { gain: 0.05 });
+    } else {
+      // dawn: rising and brighter
+      sound?.chime([659.3, 880, 1108.7, 1318.5, 1760], { x, gain: 0.08, gap: 0.09, wet: 0.55 });
+      sound?.pad([440, 554.4, 659.3], { gain: 0.035, attack: 0.6, hold: 0.4, release: 2, cutoff: 1800 });
+    }
+    return;
+  }
+  if (e.clientY + camera() > floorAt(x) - 6) { plantAt(x); return; }
+  if (e.clientY > waterline()) {
+    dropFood(x, e.clientY, false);
+    // the click's bubble cloud
+    sound?.play("bubbles", { x, gain: 0.35, rate: rand(0.9, 1.2), bus: "water" });
+    for (let i = 0; i < 3; i++) sound?.bubble({ x, f: rand(500, 1300), gain: 0.08, delay: rand(0.03, 0.3) });
+  } else {
+    // a pinch of flakes rustles out of the tub
+    sound?.grains({ x, n: 7, spread: 0.12, gain: 0.12 });
+    for (let i = 0; i < 3; i++) dropFood(x + rand(-6, 6), e.clientY, true, rand(-50, 50), rand(-160, -40));
     // now and then a fish leaps to snap one out of the air
     if (Math.random() < 0.25) leapFor(pellets[pellets.length - 1]);
   }
 });
-let lastFishFrame = seaNow();
+let lastFishFrame = seaNow(), swishAt = 0;
 
 // (x, y) is the sprite centre; the wiggle pivots a little ahead of it, like a tail beat.
 const drawSprite = (ctx, img, x, y, w, flip, pitch, wiggle, alpha) => {
@@ -1090,8 +1173,10 @@ const drawSprite = (ctx, img, x, y, w, flip, pitch, wiggle, alpha) => {
   ctx.restore();
 };
 
+// (size ~0.5 for something breaking the surface, ~1 for a fish diving back in)
 const splash = (x, y, size) => {
   glass.ripple(x, y + 6, 0.6 + size * 0.9);
+  sound?.play(size > 0.7 ? "splash-in" : "splash-out", { x, gain: Math.min(0.7, 0.2 + 0.4 * size), rate: rand(0.92, 1.08) * (1.25 - 0.3 * Math.min(1, size)), bus: "air", gap: 40 });
   const t0 = seaNow();
   for (let i = Math.round(5 + size * 9); i > 0; i--) {
     const vy = -rand(70, 110 + size * 150);
@@ -1147,12 +1232,14 @@ const leapStep = (ctx, f, now, t, V, cam) => {
   f.y = S + L.d0 - 4 * k * s * (1 - s);
   f.face = L.dir;
   const above = f.y < S;
-  if (above !== L.above) { splash(f.x, S - cam, above ? 0.45 : 1); L.above = above; }
+  // bigger fish, bigger splash
+  if (above !== L.above) { splash(f.x, S - cam, (above ? 0.45 : 1) * (f.w / 44)); L.above = above; }
   for (let i = pellets.length - 1; i >= 0; i--) {
     const p = pellets[i];
     if (p.air && Math.hypot(p.x - f.x, p.y - f.y) < f.w * 0.6) {
       pellets.splice(i, 1);
       crumbs(p.x, p.y, p.color, 5);
+      sound?.play("pop", { x: f.x, gain: 0.3, rate: rand(1.4, 1.7), bus: "air" });
     }
   }
   fishGlow(ctx, f.x, f.y - cam, f.w);
@@ -1193,6 +1280,7 @@ const drawFish = (ctx) => {
         p.air = false;
         p.born = now;
         glass.ripple(p.x, wl + 6, 0.5);
+        sound?.play("flake", { x: p.x, gain: 0.12, rate: rand(1.3, 2), bus: "air", gap: 35 });
       }
       continue;
     }
@@ -1278,6 +1366,13 @@ const drawFish = (ctx) => {
         ax += dx * push;
         ay += dy * push;
       }
+      // a fish darting off from the pointer swishes (once as it gets spooked, not all the while)
+      const spooked = d < FLEE_R * 0.55 && seaFrozenAt === null;
+      if (spooked && !f.spooked && now > swishAt) {
+        swishAt = now + 150;
+        sound?.swish({ x: f.x, gain: 0.07 * (f.w / 44) });
+      }
+      f.spooked = spooked;
     }
     f.vx += ax * dt;
     f.vy += ay * dt;
@@ -1295,6 +1390,10 @@ const drawFish = (ctx) => {
     if (food && best < f.w * 0.4) {
       pellets.splice(pellets.indexOf(food), 1);
       glass.burst(food.x, food.y - cam);
+      // a gulp: a low bubble and a little one after it
+      const loud = heard(food.y);
+      sound?.bubble({ x: food.x, f: rand(230, 300), gain: 0.2 * loud });
+      sound?.bubble({ x: food.x, f: rand(650, 900), gain: 0.07 * loud, delay: 0.05 });
     }
     if (!food && f.plant) {
       const p = f.plant, [gx, gy] = biteSpot(p, now);
@@ -1302,9 +1401,11 @@ const drawFish = (ctx) => {
         // only excess plants (the newest) can be eaten away; the rest just get trimmed and regrow
         p.size = plants.indexOf(p) >= PLANT_ROOM ? p.size - bite : Math.max(NIBBLE_FLOOR, p.size - bite);
         crumbs(gx, gy, p.main, 4);
+        sound?.play("crunch", { x: gx, gain: 0.16 * heard(gy), rate: rand(1.2, 1.6), bus: "water" });
         if (p.size <= 0) {
           plants.splice(plants.indexOf(p), 1);
           crumbs(gx, gy, p.light, 8);
+          sound?.play("pop", { x: gx, gain: 0.22 * heard(gy), rate: 0.6, bus: "water" });
         }
         f.plant = null;
         f.full = now + rand(3000, 7000) / (1 + excess / 3);
@@ -1484,7 +1585,13 @@ if (glass && !reduced) {
     if (win.dataset.closed) return; // a second click during the shrink
     win.dataset.closed = "1";
     const title = win.querySelector(".xp-title .t").textContent, icon = win.querySelector(".xp-title .icon").textContent;
-    const r = win.getBoundingClientRect();
+    const r = win.getBoundingClientRect(), cx = r.left + r.width / 2, cy = r.top + r.height / 2;
+    // the window whisks shut and a bubble wobbles into being (rising fizz underwater, a soft bloop either way)
+    sound?.play("ui-minimize-001", { x: cx, gain: 0.25 });
+    if (!reduced) {
+      sound?.bubble({ x: cx, f: 260, gain: 0.22, bus: "ui", delay: 0.14, wet: 0.2 });
+      if (cy > waterline()) sound?.play("bubble-form", { x: cx, gain: 0.12, bus: "water", delay: 0.18 });
+    }
     // script animations outrank the reveal animation, which otherwise holds opacity at 1
     const shrink = win.animate([{ scale: 1, opacity: 1 }, { scale: 0.1, opacity: 0 }], { duration: reduced ? 0 : 320, easing: "cubic-bezier(.5, 0, .75, 0)", fill: "forwards" });
     shrink.finished.then(() => { win.classList.add("closed"); shrink.cancel(); });
@@ -1498,16 +1605,22 @@ if (glass && !reduced) {
     if (!reduced) btn.animate(SLOT, SLIDE);
     const arrived = () => {
       btn.classList.remove("arriving");
+      const b = btn.getBoundingClientRect();
+      sound?.play("drip", { x: b.left + b.width / 2, gain: 0.35, rate: 0.8 });
       if (!reduced) btn.animate([{ scale: 0.8 }, { scale: 1 }], { duration: 300, easing: SPRING });
       if (keyboard) btn.focus();
     };
     if (reduced) arrived();
     else {
       btn.classList.add("arriving");
-      sinkTo(btn, icon, r.left + r.width / 2, r.top + r.height / 2, arrived);
+      sinkTo(btn, icon, cx, cy, arrived);
     }
     btn.addEventListener("click", (e) => {
       btn.disabled = true;
+      // the bubble pops and the window springs back open
+      const b = btn.getBoundingClientRect();
+      sound?.play("pop", { x: b.left + b.width / 2, gain: 0.4 });
+      sound?.play("ui-maximize-001", { x: b.left + b.width / 2, gain: 0.22, delay: 0.04 });
       if (reduced) btn.remove();
       else {
         // pop, then close the slot
@@ -1535,11 +1648,65 @@ if (glass && !reduced) {
       seaFrozenAt = null;
     }
     glass?.freeze(freeze);
+    // a switch, and the ambience tape-stops (or spins back up)
+    sound?.play("ui-switch-002", { gain: 0.3, rate: freeze ? 1 : 1.12 });
+    sound?.freeze(freeze);
     document.documentElement.classList.toggle("sea-frozen", freeze);
     glyph.textContent = freeze ? "play_arrow" : "pause";
     btn.setAttribute("aria-pressed", freeze);
     btn.setAttribute("aria-label", freeze ? "Play the sea" : "Pause the sea");
   });
+}
+
+// The media player's speaker button (or M) turns the sound on and off; the choice is remembered.
+{
+  const btn = document.querySelector("[data-sound]");
+  if (!sound) btn.hidden = true;
+  else {
+    const show = () => {
+      const on = !sound.muted;
+      btn.querySelector(".icon").textContent = on ? "volume_up" : "volume_off";
+      btn.setAttribute("aria-pressed", on);
+      btn.title = on ? "Sound on (M)" : "Sound off (M)";
+    };
+    const toggle = () => {
+      if (sound.muted) {
+        sound.setMuted(false);
+        sound.play("ui-toggle-001", { gain: 0.3 });
+      } else {
+        sound.play("ui-toggle-002", { gain: 0.3 });
+        sound.setMuted(true);
+      }
+      show();
+    };
+    show();
+    btn.addEventListener("click", toggle);
+    addEventListener("keydown", (e) => {
+      if (e.key.toLowerCase() === "m" && !e.repeat && !e.metaKey && !e.ctrlKey && !e.altKey) toggle();
+    });
+  }
+}
+
+// The mix follows the view: how far it has gone under the water (0 with the sky in view, 1 once the
+// surface has scrolled away) muffles the air and opens up the sea, and the beds crossfade with it and with
+// day and night. Underwater, the odd few bubbles drift up somewhere nearby.
+if (sound) {
+  let last = -1, lastNight = -1;
+  setInterval(() => {
+    const V = innerHeight, under = smooth(V * 0.8, V * 0.1, waterline()), n = night;
+    if (under > 0.4 && seaFrozenAt === null && Math.random() < 0.03) {
+      const x = rand(0, innerWidth);
+      for (let i = 0; i < 3; i++) sound.bubble({ x: x + rand(-30, 30), f: rand(450, 1100), gain: 0.035, delay: i * rand(0.05, 0.15), wet: 0.3 });
+    }
+    if (Math.abs(under - last) < 0.003 && Math.abs(n - lastNight) < 0.003) return;
+    last = under; lastNight = n;
+    sound.filter("air", 20000 * (600 / 20000) ** under);
+    sound.filter("water", 1400 * (20000 / 1400) ** under);
+    sound.send("water", 0.1 + 0.3 * under);
+    sound.bed("bed-under", 0.12 + 0.33 * under);
+    sound.bed("bed-day", 0.35 * (1 - n) * (1 - 0.6 * under));
+    sound.bed("bed-night", 0.4 * n * (1 - 0.6 * under));
+  }, 100);
 }
 </script>
 </body>
