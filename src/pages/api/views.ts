@@ -1,4 +1,5 @@
 import type { APIRoute } from "astro";
+import { clientKey, sameSite } from "../../server/client-address";
 import { recordSiteView } from "../../server/lanyard/views";
 
 // "Count me again" on the homepage's visitor counter. Every homepage load already counts a view; this adds
@@ -15,19 +16,8 @@ const json = (body: Record<string, string>, status: number): Response =>
     },
   });
 
-// The proxy in front of the app appends the address it saw to X-Forwarded-For, so the last entry is the one
-// the client can't forge.
-function clientKey(request: Request, clientAddress: string): string {
-  const forwarded = request.headers.get("x-forwarded-for")?.split(",").at(-1)?.trim();
-  return forwarded || clientAddress;
-}
-
 export const POST = (async ({ request, clientAddress, url }) => {
-  // only from this site's own pages (by host: behind the proxy the scheme seen here may differ)
-  const origin = request.headers.get("origin");
-  if (origin !== null && URL.parse(origin)?.host !== url.host) {
-    return json({ error: "forbidden" }, 403);
-  }
+  if (!sameSite(request, url)) return json({ error: "forbidden" }, 403);
 
   const now = Date.now();
   const key = clientKey(request, clientAddress);

@@ -509,6 +509,27 @@ html[data-activity="idle"] .lcd-link { display: none; }
    and starts bobbing (from rest) once the bubble lands, which also keeps the dock's bubbles out of step */
 .dock button.arriving { opacity: 0; pointer-events: none; animation: none; }
 .dock .icon { font-size: 22px; }
+/* the other visitors' name tags (placed by script; above the sea, under the windows) and, in the corner,
+   your own name as they see it; --hue is the visitor's colour (script) */
+.swarm { position: fixed; inset: 0; z-index: 0; pointer-events: none; overflow: hidden; }
+.swarm-tag {
+  position: absolute; left: 0; top: 0; translate: -50% 0; padding: 1px 7px 2px; border-radius: 999px;
+  font: bold 10px var(--ui); color: #fff; white-space: nowrap; text-shadow: 0 1px 1px rgb(0 30 80 / .7);
+  background: hsl(var(--hue) 70% 42% / .78); box-shadow: inset 0 1px 0 rgb(255 255 255 / .45);
+}
+.you-tag {
+  position: fixed; left: max(12px, env(safe-area-inset-left)); bottom: max(12px, env(safe-area-inset-bottom)); z-index: 20;
+  display: flex; align-items: center; gap: 6px; margin: 0; padding: 4px 11px 4px 6px; border-radius: 999px;
+  font: 11px var(--ui); color: #fff; text-shadow: 0 1px 1px rgb(0 40 120 / .6); pointer-events: none;
+  background: linear-gradient(rgb(110 195 255 / .55), rgb(0 95 235 / .6)); box-shadow: inset 0 1px 0 rgb(255 255 255 / .7), 0 4px 12px rgb(0 40 130 / .3);
+  -webkit-backdrop-filter: blur(6px); backdrop-filter: blur(6px); transition: opacity 1.2s;
+}
+.you-tag i { width: 12px; height: 12px; border-radius: 50%; background: radial-gradient(circle at 35% 30%, #fff8, transparent 55%), hsl(var(--hue) 85% 60%); box-shadow: 0 0 0 1px rgb(255 255 255 / .6); }
+.you-tag[hidden] { display: none; }
+.you-tag span { opacity: .85; }
+html.screensaver .you-tag { opacity: 0; }
+/* on a phone the dock can fill the bottom edge */
+@media (max-width: 40rem) { .you-tag { bottom: auto; top: max(10px, env(safe-area-inset-top)); } }
 /* window contents: light frosted panels */
 .xp-body { display: flex; flex-direction: column; color: #0b2d5e; background: linear-gradient(180deg, rgb(255 255 255 / .95), rgb(230 244 255 / .92)); }
 /* browser windows: a URL pill with a green go bead, and the page as a card */

@@ -4,11 +4,12 @@ Astro SSR site. Use Bun **1.4.4**, matching `packageManager` and both Docker sta
 
 ## Homepage
 
-A Frutiger Aero / Windows XP aquarium: a WebGL pixel-art scene (sky, hills, sea) with fish, plants, day and night, weather and sound, and the content in draggable XP windows. Visitors click the sky to drop fish food, the water for bubbles, the sand to plant things, and the sun or moon to switch day and night; `?rain` starts a storm right away.
+A Frutiger Aero / Windows XP aquarium: a WebGL pixel-art scene (sky, hills, sea) with fish, plants, day and night, weather and sound, and the content in draggable XP windows. Visitors click the sky to drop fish food, the water for bubbles, the sand to plant things, and the sun or moon to switch day and night; `?rain` starts a storm right away. Everyone else on the page shows up where their pointer is (on touch, the middle of their view): a butterfly in the sky that turns into a jellyfish in the sea, with a name tag. Each device gets a name generated from a random id kept in its browser, shown in the bottom-left corner.
 
 - `src/pages/index.astro`, `src/aqua.css`: markup and styles. The server renders the live presence (media player, status bead) and records the page view shown on the odometer.
-- `src/client/aqua/`: `page.ts` (scene, fish, interaction, weather, windows), `scene.ts` (the scene shader), `glass.ts` (WebGL renderer), `sound.ts` (Web Audio engine), `presence.ts` (live updates from `/api/presence`).
+- `src/client/aqua/`: `page.ts` (scene, fish, interaction, weather, windows, other visitors), `scene.ts` (the scene shader), `glass.ts` (WebGL renderer), `sound.ts` (Web Audio engine), `presence.ts` (live updates from `/api/presence`), `swarm.ts` (the connection to `/api/swarm`, name tags, your name).
 - `src/pages/api/views.ts`: "Count me again" on the odometer adds a view (once per 3 s per address).
+- `src/pages/api/swarm.ts`, `src/server/swarm.ts`, `src/shared/swarm.ts`: other visitors, in memory on the one server. `GET ?tab=&device=` joins and streams everyone's position (server-sent events), `POST {tab, x, y}` moves you; at most 60 visitors, 6 per address. Names come from the device id with fixed word lists, so nobody picks their own.
 - `public/assets/`: fish sprites, cursors, sounds, font and caustics; sources and licenses in each folder's `CREDITS.md` / `OFL-TitanOne.txt`. `public/og.png` is the link preview, the favicons are the orange fish.
 
 The CSP allows no inline style attributes, so per-element values live in the stylesheet or are set from script.

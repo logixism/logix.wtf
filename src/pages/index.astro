@@ -93,6 +93,7 @@ const projects = PROJECTS.map((project, i) => {
   </head>
   <body>
     <canvas id="gl"></canvas>
+    <div class="swarm" aria-hidden="true"></div>
     <main class="desk">
       <header class="hero">
         <div class="hero-copy">
@@ -244,6 +245,9 @@ const projects = PROJECTS.map((project, i) => {
         </article>
       </section>
     </main>
+    <p class="you-tag" data-you hidden>
+      <i aria-hidden="true"></i>you're <b data-you-name></b> <span data-you-others hidden></span>
+    </p>
 
     <script>
       import "../client/aqua/page";

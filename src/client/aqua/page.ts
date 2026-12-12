@@ -2,6 +2,8 @@ import { createAquaGlass } from "./glass";
 import type { AquaGlass } from "./glass";
 import { scene } from "./scene";
 import { createSound } from "./sound";
+import { forget, report, visitors } from "./swarm";
+import type { Visitor } from "./swarm";
 
 type Point = [x: number, y: number];
 
@@ -924,6 +926,114 @@ const leapFor = (p: Pellet) => {
   }
 };
 
+// ---------- other visitors ----------
+// Everyone else on the page (./swarm) is where their pointer is (or, on touch, the middle of their view): a
+// butterfly in the sky that folds its wings into a jellyfish's bell as it goes under, splashing through the
+// surface. They're live people, so they run on the page's clock, not the sea's (pausing the sea doesn't stop
+// them). The name tags are page elements, placed here, so they stay sharp.
+const CREATURE = 1.4; // drawing scale
+const ellipse = (ctx: CanvasRenderingContext2D, x: number, y: number, rx: number, ry: number, rot = 0) => {
+  ctx.beginPath();
+  ctx.ellipse(x, y, rx, ry, rot, 0, Math.PI * 2);
+};
+const drawVisitor = (ctx: CanvasRenderingContext2D, v: Visitor, x: number, y: number, t: number, vx: number, alpha: number) => {
+  const m = v.jelly, hue = v.hue;
+  ctx.save();
+  ctx.translate(x, y);
+  ctx.scale(CREATURE, CREATURE);
+  if (m < 0.98) {
+    // the wings beat (seen face-on, so a beat narrows them) and fold away as it goes under; it banks into turns
+    const beat = reduced ? 0.8 : Math.abs(Math.sin(t * 9 + v.phase));
+    const open = (0.25 + 0.75 * beat) * (1 - m);
+    ctx.save();
+    ctx.globalAlpha = alpha * (1 - m);
+    ctx.translate(0, reduced ? 0 : Math.sin(t * 3 + v.phase) * 3);
+    ctx.rotate(Math.max(-0.35, Math.min(0.35, vx / 600)));
+    ctx.lineWidth = 1.2;
+    ctx.strokeStyle = `hsl(${hue} 70% 30%)`;
+    for (const side of [-1, 1]) {
+      ctx.save();
+      ctx.scale(side * open, 1);
+      ctx.fillStyle = `hsl(${hue} 85% 62%)`;
+      ellipse(ctx, 7, -4, 7, 5.5, -0.5);
+      ctx.fill();
+      ctx.stroke();
+      ellipse(ctx, 5.5, 3.5, 5, 4, 0.5);
+      ctx.fill();
+      ctx.stroke();
+      ctx.fillStyle = "rgb(255 255 255 / .8)";
+      ellipse(ctx, 8.5, -5, 2, 1.6);
+      ctx.fill();
+      ctx.restore();
+    }
+    ctx.fillStyle = `hsl(${hue} 40% 20%)`;
+    ellipse(ctx, 0, 0, 1.6, 6.5);
+    ctx.fill();
+    ctx.beginPath();
+    ctx.moveTo(-0.5, -6); ctx.lineTo(-3, -11);
+    ctx.moveTo(0.5, -6); ctx.lineTo(3, -11);
+    ctx.stroke();
+    ctx.restore();
+  }
+  if (m > 0.02) {
+    // the bell blooms as the wings fold; it pulses, and its tentacles trail and sway
+    const pulse = reduced ? 0.5 : 0.5 + 0.5 * Math.sin(t * 3.2 + v.phase);
+    const grow = 0.5 + 0.5 * m;
+    ctx.save();
+    ctx.globalAlpha = alpha * m;
+    ctx.translate(0, -pulse * 2);
+    ctx.scale(grow, grow);
+    ctx.strokeStyle = `hsl(${hue} 80% 82% / .85)`;
+    ctx.lineWidth = 1.4;
+    ctx.beginPath();
+    for (let i = 0; i < 5; i++) {
+      const x0 = -6 + i * 3, len = 4 + 12 * m, sway = reduced ? 0 : Math.sin(t * 4 + i + v.phase) * 3;
+      ctx.moveTo(x0, 2);
+      ctx.quadraticCurveTo(x0 + sway, 2 + len / 2, x0 - sway * 0.5, 2 + len);
+    }
+    ctx.stroke();
+    ctx.fillStyle = `hsl(${hue} 85% 76% / .9)`;
+    ctx.beginPath();
+    ctx.ellipse(0, 2, 9 * (1 + 0.12 * pulse), 9 * (1 - 0.1 * pulse), 0, Math.PI, 0);
+    ctx.closePath();
+    ctx.fill();
+    ctx.fillStyle = "rgb(255 255 255 / .55)";
+    ellipse(ctx, -3, -3, 3, 2, -0.4);
+    ctx.fill();
+    ctx.restore();
+  }
+  ctx.restore();
+};
+let lastVisitorFrame = performance.now();
+const drawVisitors = (ctx: CanvasRenderingContext2D, cam: number, V: number, W: number) => {
+  const now = performance.now(), dt = Math.min(0.05, (now - lastVisitorFrame) / 1000), t = now / 1000;
+  lastVisitorFrame = now;
+  // where you are, for the others: your pointer, else the middle of the view (swarm units)
+  const at = pointer ?? { x: W / 2, y: V / 2 };
+  report(at.x / W, (at.y + cam) / V);
+  const S = V * 0.86, k = 1 - Math.exp(-dt * 4);
+  for (const v of visitors.values()) {
+    const alpha = v.gone !== null ? 1 - (now - v.gone) / 600 : Math.min(1, (now - v.born) / 600);
+    if (v.gone !== null && alpha <= 0) { forget(v); continue; }
+    const tx = v.tx * W, ty = v.ty * V;
+    if (v.x === null) { v.x = tx; v.y = ty; v.jelly = ty > S ? 1 : 0; }
+    const px = v.x, py = v.y;
+    v.x += (tx - v.x) * k;
+    v.y += (ty - v.y) * k;
+    if (py < S !== v.y < S) splash(v.x, S - cam, 0.35);
+    v.jelly += ((v.y > S ? 1 : 0) - v.jelly) * Math.min(1, dt * 5);
+    const sy = v.y - cam;
+    if (v.jelly > 0.02) fishGlow(ctx, v.x, sy, 24 * v.jelly);
+    drawVisitor(ctx, v, v.x, sy, t, (v.x - px) / Math.max(dt, 1e-3), alpha);
+    const off = sy < -40 || sy > V + 40;
+    v.tag.hidden = off;
+    if (!off) {
+      v.tag.style.transform = `translate(${v.x.toFixed(1)}px, ${(sy + 22 * CREATURE).toFixed(1)}px)`;
+      v.tag.style.opacity = alpha.toFixed(2);
+    }
+  }
+};
+
 const drawFish = (ctx: CanvasRenderingContext2D) => {
   const now = seaNow(), t = now / 1000, dt = Math.min(0.05, (now - lastFishFrame) / 1000);
   lastFishFrame = now;
@@ -1106,6 +1216,8 @@ const drawFish = (ctx: CanvasRenderingContext2D) => {
     ctx.fillRect(b.x + b.vx * age - 1.5, b.y + b.vy * age - 10 * age * age - cam - 1.5, 3, 3);
   }
   ctx.globalAlpha = 1;
+
+  drawVisitors(ctx, cam, V, W);
 
   // a pale halo behind each pellet (a stroke would be thinner than a scene pixel) keeps dark and blue
   // flakes readable against the water
