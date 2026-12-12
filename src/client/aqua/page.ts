@@ -1,6 +1,8 @@
 import { createAquaGlass } from "./glass";
 import type { AquaGlass } from "./glass";
 import { scene } from "./scene";
+import { atStart, cfg, needsReload, onSetting, resetSettings, SETTINGS, setSetting } from "./settings";
+import type { Setting } from "./settings";
 import { createSound } from "./sound";
 import { forget, report, visitors, you } from "./swarm";
 import { ZONE_ALIASES, ZONES } from "./zones";
@@ -10,6 +12,9 @@ type Point = [x: number, y: number];
 
 const reduced = matchMedia("(prefers-reduced-motion: reduce)").matches;
 const rand = (a: number, b: number) => a + Math.random() * (b - a);
+// a wait (ms) for something that comes `k` times as often as usual (a settings multiplier; 0 is off and is
+// checked where it happens, so this just keeps the wait finite)
+const often = (ms: number, k: number) => ms / Math.max(k, 0.05);
 
 // ---------- saved state ----------
 // The page picks up where it was left (saved in localStorage; see the end of this script): the sea clock and
@@ -167,12 +172,7 @@ document.querySelectorAll(".reveal").forEach((el) => io.observe(el));
 
 // draggable windows (mouse only; touch keeps scrolling), back where they were dragged to before
 let z = 1;
-document.querySelectorAll<HTMLElement>(".xp").forEach((win, i) => {
-  const was = saved?.windows[i];
-  if (was) {
-    win.style.setProperty("--dx", `${was.dx}px`);
-    win.style.setProperty("--dy", `${was.dy}px`);
-  }
+const draggable = (win: HTMLElement) => {
   const bar = win.querySelector<HTMLElement>(".xp-title")!;
   let start: { x: number; y: number; dx: number; dy: number } | null = null;
   bar.addEventListener("pointerdown", (e) => {
@@ -189,12 +189,21 @@ document.querySelectorAll<HTMLElement>(".xp").forEach((win, i) => {
   });
   const end = () => { start = null; win.classList.remove("dragging"); };
   bar.addEventListener("pointerup", end); bar.addEventListener("pointercancel", end);
+};
+document.querySelectorAll<HTMLElement>(".xp").forEach((win, i) => {
+  const was = saved?.windows[i];
+  if (was) {
+    win.style.setProperty("--dx", `${was.dx}px`);
+    win.style.setProperty("--dy", `${was.dy}px`);
+  }
+  draggable(win);
 });
 
 // Ordered dither for the XP windows: the background's 8×8 Bayer quantiser as an SVG filter, with the same
-// 3 css px threshold cells. Colours are quantised per device pixel without pixelating, so text stays readable.
+// threshold cells (3 css px unless the settings say otherwise). Colours are quantised per device pixel without
+// pixelating, so text stays readable.
 {
-  const LEVELS = 8, CELL = 3, n = LEVELS - 1;
+  const LEVELS = atStart.colours, CELL = atStart.pixel, n = LEVELS - 1;
   // same matrix as bayer8() in glass.ts
   const b2 = (x: number, y: number) => (y & 1 ? (x & 1 ? 0.25 : 0.75) : (x & 1 ? 0.5 : 0));
   let rects = "";
@@ -229,7 +238,7 @@ if (!reduced) {
   const glyphs = ["✦", "✧", "⋆", "✦"], colors = ["#ffffff", "#bff6ff", "#ffd6f7", "#fff6b0"];
   let last = 0;
   window.addEventListener("pointermove", (e) => {
-    if (e.pointerType !== "mouse" || performance.now() - last < 40) return;
+    if (e.pointerType !== "mouse" || !cfg.sparkles || performance.now() - last < 40) return;
     last = performance.now();
     const s = document.createElement("span");
     s.className = "spark"; s.textContent = glyphs[(Math.random() * glyphs.length) | 0];
@@ -262,9 +271,9 @@ let seaFrozenAt: number | null = null, seaLost = saved ? performance.now() - sav
 const seaNow = () => (seaFrozenAt ?? performance.now()) - seaLost;
 
 // ---------- screensaver ----------
-// After a minute without input the page fades away, the cursor hides and the view drifts slowly through the
-// aquarium, from just under the surface down to the sea floor and back. Any input brings it all back; the
-// click that wakes it does nothing else. Skipped with reduced motion.
+// After a minute without input (cfg.screensaver s; 0: never) the page fades away, the cursor hides and the
+// view drifts slowly through the aquarium, from just under the surface down to the sea floor and back. Any
+// input brings it all back; the click that wakes it does nothing else. Skipped with reduced motion.
 interface Saver {
   on: boolean;
   // the blend eases from `from` to `to`, starting at `edge` (performance.now ms)
@@ -272,7 +281,7 @@ interface Saver {
   to: number;
   edge: number;
 }
-const IDLE_MS = 60000, SAVER_FADE = 3000;
+const SAVER_FADE = 3000;
 const saver: Saver = { on: false, from: 0, to: 0, edge: -Infinity };
 // 0..1, eased over SAVER_FADE from wherever it was when it last switched
 const saverBlend = () => saver.from + (saver.to - saver.from) * smooth(0, 1, (performance.now() - saver.edge) / SAVER_FADE);
@@ -287,7 +296,7 @@ if (!reduced) {
   const awake = () => {
     set(false);
     clearTimeout(idle);
-    idle = setTimeout(() => set(true), IDLE_MS);
+    if (cfg.screensaver) idle = setTimeout(() => set(true), cfg.screensaver * 1000);
   };
   window.addEventListener("pointermove", (e) => {
     // a still mouse can report tiny moves; it has to really move to wake the page
@@ -429,10 +438,12 @@ const rainLevel = () => {
   const clearIn = (wait: number) => setTimeout(() => {
     weather.target = 0;
     weather.storm = false;
-    cycle(rand(120, 300) * 1000);
+    cycle(often(rand(120, 300) * 1000, cfg.rain));
   }, wait);
   const cycle = (wait: number) => setTimeout(() => {
-    weather.storm = forced || Math.random() < 0.35;
+    // (with rain turned off in the settings, it looks again later)
+    if (!forced && !cfg.rain) { cycle(30000); return; }
+    weather.storm = forced || Math.random() < cfg.stormChance / 100;
     weather.target = weather.storm ? 1 : rand(0.45, 0.75);
     clearIn(rand(50, 110) * 1000);
   }, wait);
@@ -442,12 +453,11 @@ const rainLevel = () => {
     clearIn(rand(20, 60) * 1000);
   } else {
     if (saved) weather.level = saved.weather.level;
-    cycle(forced ? 300 : rand(40, 80) * 1000);
+    cycle(forced ? 300 : often(rand(40, 80) * 1000, cfg.rain));
   }
 }
 // When rain heavier than 0.6 clears in the daytime a rainbow fades in over the hills, stays a while and fades
-// over RAINBOW_MS; it goes sooner if the rain comes back or night falls. ?rainbow shows one right away.
-const RAINBOW_MS = 60000;
+// over cfg.rainbowSec; it goes sooner if the rain comes back or night falls. ?rainbow shows one right away.
 let rainbowArmed = false, rainbowAt = new URLSearchParams(location.search).has("rainbow") ? seaNow() : -Infinity;
 const rainbowLevel = () => {
   const now = seaNow(), R = weather.level;
@@ -456,7 +466,7 @@ const rainbowLevel = () => {
     rainbowArmed = false;
     rainbowAt = now;
   }
-  const a = (now - rainbowAt) / RAINBOW_MS;
+  const a = (now - rainbowAt) / (cfg.rainbowSec * 1000);
   if (a < 0 || a > 1) return 0;
   // in over the first tenth, out over the last quarter
   return smooth(0, 0.1, a) * (1 - smooth(0.75, 1, a)) * (1 - smooth(0.25, 0.5, R)) * (1 - smooth(0.3, 0.5, night));
@@ -620,7 +630,7 @@ interface Fish extends FishSpec {
   leap: Leap | null;
   // whether it was darting off from the pointer last frame
   spooked?: boolean;
-  // feeding plumps a fish up: fed is how much bigger it is getting (0..FED_MAX, wearing off), size its
+  // feeding plumps a fish up: fed is how much bigger it is getting (0..cfg.plump %, wearing off), size its
   // width now (px; w is its normal width)
   fed: number;
   size: number;
@@ -633,13 +643,13 @@ interface Fish extends FishSpec {
   // when it can next have a brood of fry (sea clock ms; see brood)
   brood: number;
 }
-// each bite of food makes a fish 12% bigger, up to 60%; that wears off with a 45 s time constant
-const FED_STEP = 0.12, FED_MAX = 0.6, FED_TAU = 45;
+// each bite of food makes a fish 12% bigger, up to cfg.plump (60%); that wears off with a 45 s time constant
+const FED_STEP = 0.12, FED_TAU = 45;
 // a fish that grabs food darts on with it (px/s, for AWAY_MS), then comes back for more after its chew
 const AWAY_SPEED = 130, AWAY_MS = 800, CHEW_MIN = 1800, CHEW_MAX = 2800;
 // (dx, dy) is the way it was going when it grabbed the food; mostly level, so it veers off rather than dives
 const gulp = (f: Fish, now: number, dx: number, dy: number) => {
-  f.fed = Math.min(FED_MAX, f.fed + FED_STEP);
+  f.fed = Math.min(cfg.plump / 100, f.fed + FED_STEP);
   // a well-fed fish may have a brood (not mid-leap: fry are born in the water)
   if (f.fed >= BROOD_FED && now >= f.brood && !f.leap && Math.random() < 0.5) brood(f, now);
   const d = Math.hypot(dx, dy * 0.5) || 1;
@@ -673,7 +683,9 @@ const SCHOOL = [
   fed: 0, size: f.w,
   awayX: 0, awayY: 0, awayUntil: 0, chew: 0, brood: 0,
 }));
-const speedScale = reduced ? 0.2 : 1;
+// how fast the sea's swimmers go: slow with reduced motion, times the settings' fish speed
+let speedScale = (reduced ? 0.2 : 1) * cfg.fishSpeed;
+onSetting((key) => { if (key === "fishSpeed") speedScale = (reduced ? 0.2 : 1) * cfg.fishSpeed; });
 const WIGGLE = reduced ? 0 : (4 * Math.PI) / 180; // tail swing, ±4°
 const GRAVITY = 900; // px/s², splash droplets
 // a splash droplet: thrown from (x, y) (screen px) at t0 (sea clock ms) with velocity (vx, vy), radius r,
@@ -684,7 +696,7 @@ const drops: SplashDrop[] = [];
 // Interaction: fish scatter from the pointer, and clicking drops food that nearby fish swim over to eat.
 // In the water a click drops one pellet (plus the bubbles); above it, it sprinkles a pinch of flakes that
 // fall in. Pellets live in world coordinates, so they scroll with the water.
-const FLEE_R = 120, FOOD_R = 380, MAX_PELLETS = 40;
+const FLEE_R = 120, FOOD_R = 380;
 // A tub of flake food: mostly warm, some spirulina green and yellow, the odd fancy colour (weights sum to 1)
 const FOOD_COLORS: [color: string, weight: number][] = [
   ["#e07a2a", .28], ["#b8642c", .16], ["#d6402c", .16], ["#f0b43a", .1], ["#6fa83a", .12],
@@ -697,10 +709,10 @@ const foodColor = () => {
 };
 // a pellet or flake (world px): in the air (falling with velocity vx, vy), sinking in the water (wobbling on
 // phase ph) or, from landed (sea clock ms), lying on the sand. It lasts until it's eaten, has lain there
-// REST_MS, or is the oldest when MAX_PELLETS are out.
+// cfg.foodRest s, or is the oldest when cfg.food are out.
 interface Pellet { x: number; y: number; air: boolean; vx: number; vy: number; ph: number; color: string; landed: number | null }
 // how long food lies on the sand for the fish to find, the last FADE_MS of it dissolving away
-const REST_MS = 8000, FADE_MS = 1000;
+const FADE_MS = 1000;
 const pellets: Pellet[] = [];
 let pointer: { x: number; y: number } | null = null;
 window.addEventListener("pointermove", (e) => { pointer = { x: e.clientX, y: e.clientY }; }, { passive: true });
@@ -708,14 +720,14 @@ document.documentElement.addEventListener("pointerleave", () => { pointer = null
 // a finger only scares fish while it is down
 window.addEventListener("pointerup", (e) => { if (e.pointerType !== "mouse") pointer = null; });
 const dropFood = (x: number, y: number, air: boolean, vx = 0, vy = 0) => {
-  if (pellets.length >= MAX_PELLETS) pellets.shift();
+  while (pellets.length >= cfg.food) pellets.shift();
   pellets.push({ x, y: y + camera(), air, vx, vy, ph: rand(0, 6.3), color: foodColor(), landed: null });
 };
 // ---------- plants ----------
 // Clicking the sand plants something colourful that grows in and sways. The sea floor comfortably holds
-// PLANT_ROOM plants: fish nibble those now and then, but a bite never takes more than they can regrow.
+// cfg.plantRoom plants: fish nibble those now and then, but a bite never takes more than they can regrow.
 // Plant past that and the fish eat the excess (the newest plants first) down to nothing, sooner and harder
-// the more crowded it is. At MAX_PLANTS the sand takes no more until the fish have cleared some.
+// the more crowded it is. At cfg.maxPlants the sand takes no more until the fish have cleared some.
 type PlantKind = "kelp" | "coral" | "anemone" | "grass";
 // kelp: ribbons offset dx from the root, h tall and w wide, swaying on phase ph
 interface KelpBlade { dx: number; h: number; w: number; ph: number }
@@ -735,7 +747,7 @@ type Plant = PlantBase & (
 );
 // a crumb from a bitten plant or a snapped-up flake (world px, sea clock ms; life in s)
 interface Crumb { x: number; y: number; color: string; vx: number; vy: number; t0: number; life: number }
-const MAX_PLANTS = 40, PLANT_ROOM = 16, NIBBLE_FLOOR = 0.4, REGROW = 0.04; // regrow: size per second
+const NIBBLE_FLOOR = 0.4, REGROW = 0.04; // regrow: size per second
 const PLANT_COLORS: Record<PlantKind, [body: string, highlight: string][]> = { // [body, highlight]
   kelp: [["#2fd36b", "#9dffb8"], ["#1fc7a6", "#9ffff0"], ["#ff5fa8", "#ffc2de"], ["#a86bff", "#dcc4ff"], ["#ffb02e", "#ffe2a0"]],
   coral: [["#ff5f6d", "#ffb3ba"], ["#ff9a3c", "#ffd3a8"], ["#ff6fd8", "#ffc4f0"], ["#9b6bff", "#d6c2ff"], ["#3fd6ff", "#b8f1ff"]],
@@ -760,7 +772,7 @@ const growCoral = (out: CoralSegment[], x: number, y: number, ang: number, len: 
 // lowest for kelp, highest for grass
 const PLANT_NOTES: Record<PlantKind, number[]> = { kelp: [392, 523.3, 587.3], coral: [523.3, 659.3, 784], anemone: [659.3, 784, 1046.5], grass: [784, 1046.5, 1174.7] };
 const plantAt = (x: number) => {
-  if (plants.length >= MAX_PLANTS) {
+  if (plants.length >= cfg.maxPlants) {
     // the sand takes no more: just a dull thump
     sound?.play("sand", { x, gain: 0.35, rate: 0.75, bus: "water" });
     return;
@@ -915,9 +927,9 @@ const meteorAt = (m: Meteor, now: number, cam: number) => {
 };
 const drawMeteors = (ctx: CanvasRenderingContext2D, now: number, cam: number, V: number, W: number) => {
   if (now > nextMeteor) {
-    nextMeteor = now + (manyStars ? rand(800, 2000) : rand(5000, 16000));
-    // only while the night sky is clear and in view
-    if (!reduced && night > 0.7 && weather.level < 0.3 && waterline() > V * 0.35) {
+    nextMeteor = now + (manyStars ? rand(800, 2000) : often(rand(5000, 16000), cfg.stars));
+    // only while the night sky is clear and in view (and the settings haven't turned them off)
+    if (!reduced && (manyStars || cfg.stars) && night > 0.7 && weather.level < 0.3 && waterline() > V * 0.35) {
       // high up and shallow, so it's well across the sky before it would reach the hills (where it burns out)
       const dir = Math.random() < 0.5 ? -1 : 1, a = rand(0.2, 0.42), speed = rand(900, 1300);
       const y = rand(V * 0.03, V * 0.2), vy = Math.sin(a) * speed;
@@ -963,7 +975,7 @@ const drawFireflies = (ctx: CanvasRenderingContext2D, now: number, dt: number, c
   const out = Math.min(1, Math.max(0, (night - 0.5) / 0.35)) * Math.max(0, 1 - weather.level * 1.6);
   const lo = V * 0.6, hi = V * 0.83;
   if (reduced || out < 0.01 || hi - cam < -20) return;
-  const n = Math.round(W / 90);
+  const n = Math.round((W / 90) * cfg.fireflies);
   while (fireflies.length < n) fireflies.push({ x: rand(0, W), y: rand(lo, hi), a: rand(0, Math.PI * 2), v: rand(12, 28), next: now + rand(0, 3000) });
   fireflies.length = n;
   for (const f of fireflies) {
@@ -1024,9 +1036,9 @@ const planeAt = (p: Plane, now: number) => {
 };
 const drawPlane = (ctx: CanvasRenderingContext2D, now: number, cam: number, V: number, W: number) => {
   if (!plane && now > nextPlane) {
-    nextPlane = now + (manyPlanes ? rand(4000, 8000) : rand(60000, 150000));
-    // only while the day sky is fair and in view
-    if (!reduced && night < 0.35 && weather.level < 0.5 && waterline() > V * 0.35) {
+    nextPlane = now + (manyPlanes ? rand(4000, 8000) : often(rand(60000, 150000), cfg.planes));
+    // only while the day sky is fair and in view (and the settings haven't turned them off)
+    if (!reduced && (manyPlanes || cfg.planes) && night < 0.35 && weather.level < 0.5 && waterline() > V * 0.35) {
       const dir = Math.random() < 0.5 ? 1 : -1, w = PLANE_W * rand(0.85, 1.1);
       plane = { color: pick(PLANE_COLORS), x0: dir > 0 ? -w : W + w, t0: now, dir, speed: rand(70, 105), y: rand(V * 0.1, V * 0.26), w, ph: rand(0, 6.3), hum: null, puffAt: now };
     }
@@ -1133,7 +1145,7 @@ const DRAWN: Record<string, { img: string; hx: number; hy: number; tilt?: [numbe
   wish: { img: "wish", hx: 29, hy: 5 },
 };
 // (what gets the hand in aqua.css)
-const LINKISH = "a, button, .counter .ok, .vol-pop input";
+const LINKISH = "a, button, .counter .ok, .vol-pop input, .cheat input";
 const sceneCursor = (x: number, y: number) =>
   meteorNear(x, y) >= 0 ? "wish"
   : onSkyBody(x, y) ? "time"
@@ -1146,7 +1158,7 @@ const sceneCursor = (x: number, y: number) =>
   const uiCursor = (el: Element | null) => (el?.closest(LINKISH) ? "link" : el?.closest(".xp") ? "arrow" : "");
   let at: Point | null = null, ui = "", looked = 0, scene = "", pourUntil = 0;
   // the drawn cursor, made on the first mouse or pen move (never on touch, or with reduced motion)
-  const canDraw = !reduced && matchMedia("(hover: hover) and (pointer: fine)").matches;
+  const canDraw = !reduced && !!atStart.drawnCursor && matchMedia("(hover: hover) and (pointer: fine)").matches;
   let layer: HTMLDivElement | null = null, drawn = "", pouring = false;
   const imgs = new Map<string, HTMLImageElement>();
   const startDrawing = () => {
@@ -1553,8 +1565,9 @@ const sendGuest = (kind: GuestKind, cam: number, V: number, W: number) => {
 // layer: the whale's shadow goes behind the plants, the turtle and the school swim with the fish
 const drawGuest = (ctx: CanvasRenderingContext2D, layer: "back" | "front", now: number, t: number, dt: number, cam: number, V: number, W: number) => {
   if (layer === "back" && !guest && now > nextGuest) {
-    // only when enough of the sea is in view; otherwise look again shortly
-    if (waterline() < V * 0.55) {
+    // only when enough of the sea is in view (and the settings haven't turned them off); otherwise look again
+    // shortly
+    if (waterline() < V * 0.55 && (forcedGuest || cfg.visitors)) {
       sendGuest(forcedGuest ?? pick<GuestKind>(["whale", "turtle", "turtle", "school", "school", "school"]), cam, V, W);
       forcedGuest = null;
     } else nextGuest = now + 5000;
@@ -1610,7 +1623,7 @@ const drawGuest = (ctx: CanvasRenderingContext2D, layer: "back" | "front", now: 
   const margin = g.w / 2 + 40;
   if ((g.dir > 0 && g.x - margin > W) || (g.dir < 0 && g.x + margin < 0)) {
     guest = null;
-    nextGuest = now + rand(60, 150) * 1000;
+    nextGuest = now + often(rand(60, 150) * 1000, cfg.visitors);
   }
 };
 
@@ -1686,27 +1699,29 @@ const drawCrab = (ctx: CanvasRenderingContext2D, now: number, dt: number, cam: n
 };
 
 // ---------- fry ----------
-// A well-fed fish (plumped up to BROOD_FED) has a brood now and then, at most once every BROOD_GAP: a few
+// A well-fed fish (plumped up to BROOD_FED) has a brood now and then, at most once every cfg.broodGap s: a few
 // tiny fry drop from its belly, tumbling as they sink for DROP_MS, then right themselves and swim, keeping
-// near their parent, chasing food close by and darting from the pointer. They grow up over GROW_MS (each bite
-// brings that closer) to FRY_ADULT of their parent's size, and some while after swim off out of the tank.
+// near their parent, chasing food close by and darting from the pointer. They grow up over cfg.growMin
+// minutes (each bite brings that closer) to FRY_ADULT of their parent's size, and some while after swim off out
+// of the tank.
 // ?fry starts a brood right away.
 // parent: index into SCHOOL; x, y world px; born (sea clock ms); ate: bites so far; ox, oy where it keeps by
 // its parent; spin how it tumbles as it drops (rad/s); leaving the way it swims off (±1), else 0
 interface Fry { parent: number; x: number; y: number; vx: number; vy: number; born: number; ate: number; ox: number; oy: number; spin: number; face: number; beat: number; leaving: number }
 const fry: Fry[] = [];
-const MAX_FRY = 12, BROOD_FED = 0.45, BROOD_GAP = 90000, DROP_MS = 1400, GROW_MS = 240000, FRY_BITE = 0.12;
+// (at most cfg.maxFry at once)
+const BROOD_FED = 0.45, DROP_MS = 1400, FRY_BITE = 0.12;
 // (a newborn is FRY_MIN px wide: about four scene pixels, the least that still reads as a fish)
 const FRY_MIN = 13, FRY_ADULT = 0.7;
 // how grown up it is (0..1), and its width (px)
-const fryGrowth = (b: Fry, now: number) => Math.min(1, (now - b.born) / GROW_MS + b.ate * FRY_BITE);
+const fryGrowth = (b: Fry, now: number) => Math.min(1, (now - b.born) / (cfg.growMin * 60000) + b.ate * FRY_BITE);
 const frySize = (b: Fry, now: number) => FRY_MIN + (SCHOOL[b.parent].w * FRY_ADULT - FRY_MIN) * fryGrowth(b, now);
 // where a fry likes to keep by its parent (it trails a little behind and around it)
 const fryPlace = (w: number) => ({ ox: rand(-1.4, 1.4) * w, oy: rand(-0.5, 0.9) * w });
 const brood = (f: Fish, now: number) => {
-  const n = Math.min(Math.round(rand(3, 5)), MAX_FRY - fry.length);
+  const n = Math.min(Math.round(rand(3, 5)), cfg.maxFry - fry.length);
   if (n <= 0 || f.x === null) return;
-  f.brood = now + BROOD_GAP;
+  f.brood = now + cfg.broodGap * 1000;
   const parent = SCHOOL.indexOf(f);
   for (let k = 0; k < n; k++) {
     fry.push({
@@ -1818,7 +1833,7 @@ const drawFish = (ctx: CanvasRenderingContext2D) => {
       continue;
     }
     if (p.landed !== null) {
-      if (now - p.landed > REST_MS) pellets.splice(i, 1);
+      if (now - p.landed > cfg.foodRest * 1000) pellets.splice(i, 1);
       continue;
     }
     p.y += 22 * dt;
@@ -1830,7 +1845,7 @@ const drawFish = (ctx: CanvasRenderingContext2D) => {
 
   // plants sit behind the fish. Within the room they regrow and only get the odd nibble; past it the fish
   // graze the excess away, sooner, more often and in bigger bites the more excess there is.
-  const crowd = plants.length, excess = Math.max(0, crowd - PLANT_ROOM);
+  const room = cfg.plantRoom, crowd = plants.length, excess = Math.max(0, crowd - room);
   if (!excess) for (const p of plants) p.size = Math.min(1, p.size + REGROW * dt);
   drawGuest(ctx, "back", now, t, dt, cam, V, W);
   // (the crab before the plants, so it can hide behind them)
@@ -1870,12 +1885,12 @@ const drawFish = (ctx: CanvasRenderingContext2D) => {
       ay = 4 * (f.awayY * AWAY_SPEED - f.vy);
     } else {
       // grazing: a hungry fish swims over for a bite once a plant has been there a while. The excess are the
-      // newest plants (planting order, index >= PLANT_ROOM), so it goes for the newest of those; otherwise
+      // newest plants (planting order, index >= room), so it goes for the newest of those; otherwise
       // the nearest plant. (The live list, not `crowd`: an earlier fish may have finished one off this frame.)
       if (f.plant && !plants.includes(f.plant)) f.plant = null;
       if (!f.plant && plants.length && now > f.full && Math.random() < dt * grazeRate) {
-        if (plants.length > PLANT_ROOM) {
-          for (let i = plants.length - 1; i >= PLANT_ROOM; i--) {
+        if (plants.length > room) {
+          for (let i = plants.length - 1; i >= room; i--) {
             if (now - plants[i].born > grace) { f.plant = plants[i]; break; }
           }
         } else {
@@ -1960,7 +1975,7 @@ const drawFish = (ctx: CanvasRenderingContext2D) => {
       const p = f.plant, [gx, gy] = biteSpot(p, now);
       if (Math.hypot(gx - f.x, gy - f.y) < f.size * 0.6) {
         // only excess plants (the newest) can be eaten away; the rest just get trimmed and regrow
-        p.size = plants.indexOf(p) >= PLANT_ROOM ? p.size - bite : Math.max(NIBBLE_FLOOR, p.size - bite);
+        p.size = plants.indexOf(p) >= room ? p.size - bite : Math.max(NIBBLE_FLOOR, p.size - bite);
         crumbs(gx, gy, p.main, 4);
         sound?.play("crunch", { x: gx, gain: 0.16 * heard(gy), rate: rand(1.2, 1.6), bus: "water" });
         if (p.size <= 0) {
@@ -1998,7 +2013,7 @@ const drawFish = (ctx: CanvasRenderingContext2D) => {
   // a pale halo behind each pellet (a stroke would be thinner than a scene pixel) keeps dark and blue
   // flakes readable against the water
   // (food lying on the sand shrinks away over its last FADE_MS)
-  const left = (p: Pellet) => (p.landed === null ? 1 : Math.min(1, Math.max(0, (REST_MS - (now - p.landed)) / FADE_MS)));
+  const left = (p: Pellet) => (p.landed === null ? 1 : Math.min(1, Math.max(0, (cfg.foodRest * 1000 - (now - p.landed)) / FADE_MS)));
   ctx.fillStyle = "rgb(255 255 255 / .9)";
   ctx.beginPath();
   for (const p of pellets) {
@@ -2030,8 +2045,8 @@ const glass: AquaGlass | undefined = createAquaGlass({
   scene,
   uniforms: { u_progress: progress, u_night: nightLevel, u_rain: rainLevel, u_flash: flashLevel, u_rainbow: rainbowLevel },
   sprites: drawFish,
-  // 3 css px scene pixels, ordered-dithered to 8 levels per channel
-  dither: { size: 3, levels: 8 },
+  // scene pixels of cfg.pixel css px (3), ordered-dithered to cfg.colours levels per channel (8)
+  dither: { size: atStart.pixel, levels: atStart.colours },
   // ripples and bubble clouds live in the scene, which scrolls by camera() (shader: progress*V*.95)
   camera,
   // ripples only start below the waterline (shader WL = V*.86)
@@ -2302,6 +2317,85 @@ if (sound) {
   }, 100);
 }
 
+// ---------- settings window ----------
+// ↑ ↑ ↓ ↓ ← → ← → B A (or ?cheats) opens a window of the aquarium's settings (./settings): its limits and
+// pacing, as sliders and switches grouped Sea, Baby fish, Sky and Display, kept in this browser only. The
+// code again, its close button or Escape shuts it. It's an XP window like the rest (dragged by its title bar)
+// but stands apart: fixed in the middle of the view, after the page's own windows (so their saved positions,
+// kept in page order, still line up).
+{
+  const CODE = ["arrowup", "arrowup", "arrowdown", "arrowdown", "arrowleft", "arrowright", "arrowleft", "arrowright", "b", "a"];
+  const show = (s: Setting, v: number) =>
+    s.toggle ? (v ? "On" : "Off") : s.unit === "×" ? `${v}×` : s.unit === "%" ? `${v}%` : s.unit ? `${v} ${s.unit}` : `${v}`;
+  let win: HTMLElement | null = null;
+  const build = () => {
+    const w = document.createElement("article");
+    w.className = "xp cheats";
+    w.setAttribute("role", "dialog");
+    w.setAttribute("aria-label", "Aquarium settings");
+    w.tabIndex = -1;
+    const groups = [...new Set(SETTINGS.map((s) => s.group))];
+    w.innerHTML = `
+      <div class="xp-title"><span class="icon">tune</span><span class="t">Aquarium Settings</span><button type="button" class="xp-close" aria-label="Close"></button></div>
+      <div class="xp-body cheats-body">
+        <p class="cheats-note">Cheat code accepted! Change how the aquarium runs; it's saved in this browser only.</p>
+        ${groups.map((g) => `<fieldset><legend>${g}</legend>${SETTINGS.filter((s) => s.group === g).map((s) => `
+          <label class="cheat"><span>${s.label}${s.reload ? ' <i title="applies after a reload">↻</i>' : ""}</span>${s.toggle
+            ? `<input type="checkbox" data-key="${s.key}">`
+            : `<input type="range" data-key="${s.key}" min="${s.min}" max="${s.max}" step="${s.step}">`}<output></output></label>`).join("")}</fieldset>`).join("")}
+        <div class="cheats-foot"><button type="button" class="cheats-btn" data-act="reset">Reset all</button><span class="cheats-reload" hidden>↻ Reload to apply <button type="button" class="cheats-btn" data-act="reload">Reload</button></span></div>
+      </div>`;
+    // each control shows its value (and a range fills its track up to the thumb)
+    const sync = () => {
+      for (const input of w.querySelectorAll<HTMLInputElement>("input[data-key]")) {
+        const s = SETTINGS.find((x) => x.key === input.dataset.key)!, v = cfg[s.key];
+        if (s.toggle) input.checked = !!v;
+        else {
+          input.value = String(v);
+          input.style.setProperty("--v", `${((v - s.min) / (s.max - s.min)) * 100}%`);
+        }
+        input.nextElementSibling!.textContent = show(s, v);
+      }
+      w.querySelector<HTMLElement>(".cheats-reload")!.hidden = !needsReload();
+    };
+    w.addEventListener("input", (e) => {
+      const input = targetOf(e) as HTMLInputElement, key = input.dataset.key as Setting["key"] | undefined;
+      if (!key) return;
+      setSetting(key, input.type === "checkbox" ? Number(input.checked) : Number(input.value));
+      sync();
+    });
+    w.addEventListener("click", (e) => {
+      const act = targetOf(e).closest<HTMLElement>("[data-act]")?.dataset.act;
+      if (act === "reset") { resetSettings(); sync(); sound?.play("ui-select-001", { gain: 0.2 }); }
+      else if (act === "reload") location.reload();
+      else if (targetOf(e).closest(".xp-close")) toggle(false);
+    });
+    draggable(w);
+    sync();
+    return w;
+  };
+  const toggle = (open = !win?.isConnected) => {
+    if (!open) { win?.remove(); return; }
+    win ??= build();
+    document.body.append(win);
+    win.style.zIndex = String(++z);
+    win.focus({ preventScroll: true });
+    // a little fanfare: a rising glass arpeggio
+    sound?.chime([784, 987.8, 1174.7, 1568, 1975.5], { gain: 0.08, gap: 0.07, wet: 0.5 });
+  };
+  // the last keys pressed, as many as the code is long
+  const typed: string[] = [];
+  window.addEventListener("keydown", (e) => {
+    if (e.key === "Escape" && win?.isConnected) { toggle(false); return; }
+    // (not while typing into a control, where arrows move it)
+    if (targetOf(e).closest("input, textarea, select")) return;
+    typed.push(e.key.toLowerCase());
+    if (typed.length > CODE.length) typed.shift();
+    if (typed.length === CODE.length && typed.every((k, i) => k === CODE[i])) { typed.length = 0; toggle(); }
+  });
+  if (new URLSearchParams(location.search).has("cheats")) toggle(true);
+}
+
 // ---------- saved state: the sea, and saving ----------
 // (The fish, plants and food come back here, before the first frame; the rest came back where it's set up.)
 if (saved) {
@@ -2312,12 +2406,12 @@ if (saved) {
     const [x, y, vx, vy, face, fed] = was;
     Object.assign(f, { x: x * W, y: y * V, vx: vx * W, vy: vy * V, face, fed, size: f.w * (1 + fed) });
   });
-  for (const [parent, x, y, vx, vy, born, ate, leaving] of (saved.fry ?? []).slice(0, MAX_FRY)) {
+  for (const [parent, x, y, vx, vy, born, ate, leaving] of (saved.fry ?? []).slice(0, cfg.maxFry)) {
     if (!SCHOOL[parent]) continue;
     fry.push({ parent, x: x * W, y: y * V, vx: vx * W, vy: vy * V, born, ate, ...fryPlace(SCHOOL[parent].w), spin: 0, face: Math.sign(vx) || 1, beat: rand(0, 6.3), leaving });
   }
-  for (const p of saved.plants.slice(0, MAX_PLANTS)) plants.push({ ...p, x: p.x * W });
-  for (const p of saved.pellets.slice(-MAX_PELLETS)) pellets.push({ ...p, x: p.x * W, y: p.y * V, vx: p.vx * W, vy: p.vy * V });
+  for (const p of saved.plants.slice(0, cfg.maxPlants)) plants.push({ ...p, x: p.x * W });
+  for (const p of saved.pellets.slice(-cfg.food)) pellets.push({ ...p, x: p.x * W, y: p.y * V, vx: p.vx * W, vy: p.vy * V });
 }
 {
   const save = () => {

@@ -54,7 +54,7 @@ html {
   cursor: url("/assets/cursor/arrow.png") 8 4, default;
   cursor: image-set(url("/assets/cursor/arrow.png") 1x, url("/assets/cursor/arrow@2x.png") 2x) 8 4, default;
 }
-a, button, .counter .ok, .vol-pop input {
+a, button, .counter .ok, .vol-pop input, .cheat input {
   cursor: url("/assets/cursor/link.png") 11 1, pointer;
   cursor: image-set(url("/assets/cursor/link.png") 1x, url("/assets/cursor/link@2x.png") 2x) 11 1, pointer;
 }
@@ -344,27 +344,52 @@ button.tbtn[aria-pressed="false"] { color: #98a6b8; }
 @media (hover: hover) { .vol:hover .vol-pop { opacity: 1; scale: 1; pointer-events: auto; } }
 .vol:has(:focus-visible) .vol-pop { opacity: 1; scale: 1; pointer-events: auto; }
 /* --v (script) is the level as a percentage: the gel fills the track up to the thumb */
-.vol-pop input { -webkit-appearance: none; appearance: none; width: 88px; height: 18px; margin: 0; background: none; --fill: linear-gradient(#a4e6ff, #2b90ff 55%, #1774e6); }
+/* (the settings window's sliders, .cheat, are the same gel) */
+.vol-pop input, .cheat input[type="range"] { -webkit-appearance: none; appearance: none; width: 88px; height: 18px; margin: 0; background: none; --fill: linear-gradient(#a4e6ff, #2b90ff 55%, #1774e6); }
 .vol:has([aria-pressed="false"]) .vol-pop input { --fill: linear-gradient(#e2e8ef, #aab6c4); }
-.vol-pop input::-webkit-slider-runnable-track {
+:is(.vol-pop input, .cheat input[type="range"])::-webkit-slider-runnable-track {
   height: 6px; border-radius: 3px; box-shadow: inset 0 1px 2px rgb(0 30 80 / .35);
   background: var(--fill) 0 0 / var(--v, 100%) 100% no-repeat, linear-gradient(#b9c6d6, #e3eaf2);
 }
-.vol-pop input::-moz-range-track {
+:is(.vol-pop input, .cheat input[type="range"])::-moz-range-track {
   height: 6px; border-radius: 3px; box-shadow: inset 0 1px 2px rgb(0 30 80 / .35);
   background: var(--fill) 0 0 / var(--v, 100%) 100% no-repeat, linear-gradient(#b9c6d6, #e3eaf2);
 }
-.vol-pop input::-webkit-slider-thumb {
+:is(.vol-pop input, .cheat input[type="range"])::-webkit-slider-thumb {
   -webkit-appearance: none; width: 15px; height: 15px; margin-top: -4.5px; border-radius: 50%;
   background: radial-gradient(circle at 50% 28%, #fff 0 18%, #9edbff 45%, #0a6fe0);
   box-shadow: 0 0 0 1px rgb(10 50 130 / .55), 0 1px 3px rgb(0 30 80 / .4);
 }
-.vol-pop input::-moz-range-thumb {
+:is(.vol-pop input, .cheat input[type="range"])::-moz-range-thumb {
   width: 15px; height: 15px; border: 0; border-radius: 50%;
   background: radial-gradient(circle at 50% 28%, #fff 0 18%, #9edbff 45%, #0a6fe0);
   box-shadow: 0 0 0 1px rgb(10 50 130 / .55), 0 1px 3px rgb(0 30 80 / .4);
 }
-.vol-pop input:focus-visible { outline: 2px dotted #0a46b8; outline-offset: 2px; border-radius: 4px; }
+:is(.vol-pop input, .cheat input):focus-visible { outline: 2px dotted #0a46b8; outline-offset: 2px; border-radius: 4px; }
+/* The settings window (script: the Konami code or ?cheats): an XP window fixed in the middle of the view,
+   solid rather than resting translucent, its body scrolling; rows of label, control and value. */
+.xp.cheats {
+  position: fixed; z-index: 40; left: 50%; top: 50%; width: min(440px, calc(100vw - 24px)); max-height: min(84vh, 760px);
+  translate: calc(-50% + var(--dx, 0px)) calc(-50% + var(--dy, 0px)); rotate: none; filter: none; outline: none;
+}
+.cheats-body { overflow: auto; gap: 10px; padding: 10px 12px 12px; font-size: 12px; }
+.cheats-note { margin: 0; color: #3a4e6b; }
+.cheats fieldset { margin: 0; padding: 4px 10px 8px; border: 1px solid rgb(10 70 180 / .25); border-radius: 6px; display: grid; gap: 4px; }
+.cheats legend { padding: 0 4px; font: bold 12px var(--title); color: #0b3a8a; }
+.cheat { display: grid; grid-template-columns: 1fr 96px 58px; align-items: center; gap: 8px; min-height: 22px; }
+.cheat input[type="range"] { width: 96px; }
+.cheat input[type="checkbox"] { justify-self: start; width: 16px; height: 16px; margin: 0; accent-color: #1774e6; }
+.cheat i { font-style: normal; color: #1774e6; }
+.cheat output { font-variant-numeric: tabular-nums; color: #0b3a8a; text-align: right; white-space: nowrap; }
+.cheats-foot { display: flex; align-items: center; justify-content: space-between; gap: 8px; color: #0b3a8a; }
+.cheats-reload:not([hidden]) { display: flex; align-items: center; gap: 8px; }
+.cheats-btn {
+  padding: 4px 14px; border: 0; border-radius: 999px; color: #0b2d5e; font: bold 12px var(--ui);
+  background: linear-gradient(#fff, #e6edf6 50%, #d3dde9 51%, #eef3f9);
+  box-shadow: inset 0 1px 0 #fff, 0 0 0 1px rgb(60 90 130 / .35), 0 2px 5px rgb(0 30 80 / .2);
+}
+.cheats-btn:hover { background: linear-gradient(#fff, #dff1ff 50%, #c4e2fb 51%, #e8f5ff); }
+.cheats-btn:focus-visible { outline: 2px dotted #0a46b8; outline-offset: 2px; }
 /* screensaver (script): after a minute idle the page fades away and the view drifts through the aquarium */
 .desk, .dock { transition: opacity 1.2s; }
 html.screensaver .desk, html.screensaver .dock { opacity: 0; pointer-events: none; }
