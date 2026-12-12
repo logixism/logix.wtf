@@ -454,6 +454,15 @@ const rainLevel = () => {
 }
 const raindrops: Raindrop[] = [], rings: Ring[] = [];
 let rainCarry = 0, plinkAt = 0, boltAt = 0, bolt: Bolt | null = null;
+// The water surface at world x (world y), as the scene shader draws it (WL0 there: its swell and chop on the
+// scene's clock, rougher in the rain), less the dips a splash makes, which only the GPU's ripple field knows.
+// Rain and flakes land on it.
+const surfaceAt = (x: number) => {
+  const t = glass?.time() ?? 0, R = weather.level;
+  const swell = Math.sin(x * 0.006 + t * 0.7) * 6 + Math.sin(x * 0.017 - t * 1.1) * 3 + Math.sin(x * 0.041 + t * 2.3) * 1.2;
+  const chop = (Math.sin(x * 0.023 - t * 1.7) + 0.6 * Math.sin(x * 0.053 + t * 2.9)) * (1.5 + 3.5 * R);
+  return innerHeight * 0.86 + swell * (1 + 0.5 * R) + chop;
+};
 // a bolt's light: a bright flick and a second, weaker one, fading in a fraction of a second
 const flashLevel = () => {
   if (!bolt) return 0;
@@ -498,13 +507,14 @@ const drawWeather = (ctx: CanvasRenderingContext2D, now: number, dt: number, cam
     const d = raindrops[i];
     d.x += d.vx * dt;
     d.y += d.vy * dt;
-    if (d.y >= S) {
+    // (only the drops low enough to be near the water look up where its surface is)
+    if (d.y >= S - 40 && d.y >= surfaceAt(d.x)) {
       // into the sea: a ring on the surface, now and then a ripple below and a tiny high plink (the bubble a
       // raindrop traps is what rain on water sounds like)
       raindrops.splice(i, 1);
       if (d.x < -10 || d.x > W + 10) continue;
       if (rings.length < 160) rings.push({ x: d.x, t0: now });
-      if (Math.random() < 0.08) glass!.ripple(d.x, wl + 8, 0.12);
+      if (Math.random() < 0.08) glass!.ripple(d.x, surfaceAt(d.x) - cam + 8, 0.12);
       if (now > plinkAt) {
         plinkAt = now + rand(50, 140);
         sound?.bubble({ x: d.x, f: rand(2200, 5200), gain: 0.03 * R, bus: "air" });
@@ -515,7 +525,8 @@ const drawWeather = (ctx: CanvasRenderingContext2D, now: number, dt: number, cam
     ctx.lineTo(d.x - d.vx * 0.022, d.y - cam - d.vy * 0.022);
   }
   ctx.stroke();
-  // rings: flattened by perspective, widening and fading over 0.6s; drawn in 5 fade steps, one stroke each
+  // rings: flattened by perspective, widening and fading over 0.6s, riding the surface where they fell; drawn
+  // in 5 fade steps, one stroke each
   while (rings.length && now - rings[0].t0 >= 600) rings.shift();
   ctx.lineWidth = 2;
   for (let step = 0; step < 5; step++) {
@@ -524,9 +535,9 @@ const drawWeather = (ctx: CanvasRenderingContext2D, now: number, dt: number, cam
     for (const r of rings) {
       const a = (now - r.t0) / 600;
       if (((a * 5) | 0) !== step) continue;
-      const rx = 3 + a * 22;
-      ctx.moveTo(r.x + rx, wl + 3);
-      ctx.ellipse(r.x, wl + 3, rx, rx * 0.28, 0, 0, Math.PI * 2);
+      const rx = 3 + a * 22, ry = surfaceAt(r.x) - cam + 3;
+      ctx.moveTo(r.x + rx, ry);
+      ctx.ellipse(r.x, ry, rx, rx * 0.28, 0, 0, Math.PI * 2);
     }
     ctx.stroke();
   }
@@ -1358,7 +1369,7 @@ const drawGuest = (ctx: CanvasRenderingContext2D, layer: "back" | "front", now: 
 const drawFish = (ctx: CanvasRenderingContext2D) => {
   const now = seaNow(), t = now / 1000, dt = Math.min(0.05, (now - lastFishFrame) / 1000);
   lastFishFrame = now;
-  const V = innerHeight, W = innerWidth, wl = waterline(), cam = camera();
+  const V = innerHeight, W = innerWidth, cam = camera();
   const top = V * 0.86 + 70, bottom = V * 1.78;
   drawWeather(ctx, now, dt, cam, V, W);
   drawMeteors(ctx, now, cam, V, W);
@@ -1370,9 +1381,9 @@ const drawFish = (ctx: CanvasRenderingContext2D) => {
       p.vy += GRAVITY * dt;
       p.x += p.vx * dt;
       p.y += p.vy * dt;
-      if (p.y >= V * 0.86) {
+      if (p.y >= V * 0.8 && p.y >= surfaceAt(p.x)) {
         p.air = false;
-        glass!.ripple(p.x, wl + 6, 0.5);
+        glass!.ripple(p.x, p.y - cam + 6, 0.5);
         sound?.play("flake", { x: p.x, gain: 0.12, rate: rand(1.3, 2), bus: "air", gap: 35 });
       }
       continue;

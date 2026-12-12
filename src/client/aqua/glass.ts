@@ -221,6 +221,8 @@ export type AquaGlass = {
   ripple(x: number, y: number, strength?: number): void;
   burst(x: number, y: number): void;
   freeze(on: boolean): void;
+  // the scene's clock (u_time, s): it stands still while frozen and runs at a quarter with reduced motion
+  time(): number;
 };
 
 export type AquaGlassOptions = {
@@ -448,5 +450,6 @@ export function createAquaGlass({ canvas, scene, dither, uniforms = {}, camera =
     freeze(on) {
       frozen = on;
     },
+    time: () => time,
   };
 }
