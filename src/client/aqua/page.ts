@@ -1,3 +1,4 @@
+import { BLUE_N, blueNoise } from "./bluenoise";
 import { createAquaGlass } from "./glass";
 import type { AquaGlass } from "./glass";
 import { scene } from "./scene";
@@ -216,10 +217,11 @@ document.querySelectorAll<HTMLElement>(".xp").forEach((win, i) => {
   // floor(c*n + t)/n: bias by the threshold, then a discrete table with LEVELS bins over (c*n + t)/LEVELS.
   // The colour is quantised fully opaque and the source alpha (rounded corners) is restored at the end.
   // (The stylesheet takes the .dither-defs svg out of the layout.)
-  document.body.insertAdjacentHTML("beforeend", `
-    <svg width="0" height="0" class="dither-defs" aria-hidden="true">
-      <filter id="dither" x="0" y="0" width="100%" height="100%" color-interpolation-filters="sRGB">
-        <feImage href="${tile}" x="0" y="0" width="${8 * CELL}" height="${8 * CELL}" preserveAspectRatio="none" result="cell"/>
+  // the filter for one threshold tile (`size` cells square): #dither with the Bayer matrix, #dither-blue
+  // with the blue-noise map, which is only made if that filter is chosen
+  const filter = (id: string, href: string, size: number) => `
+      <filter id="${id}" x="0" y="0" width="100%" height="100%" color-interpolation-filters="sRGB">
+        <feImage href="${href}" x="0" y="0" width="${size * CELL}" height="${size * CELL}" preserveAspectRatio="none" result="cell"/>
         <feTile in="cell" result="bayer"/>
         <feColorMatrix in="SourceGraphic" values="1 0 0 0 0  0 1 0 0 0  0 0 1 0 0  0 0 0 0 1" result="opaque"/>
         <feComposite in="opaque" in2="bayer" operator="arithmetic" k2="${n / LEVELS}" k3="${1 / LEVELS}" result="biased"/>
@@ -229,8 +231,26 @@ document.querySelectorAll<HTMLElement>(".xp").forEach((win, i) => {
           <feFuncB type="discrete" tableValues="${steps}"/>
         </feComponentTransfer>
         <feComposite in="quantised" in2="SourceGraphic" operator="in"/>
-      </filter>
-    </svg>`);
+      </filter>`;
+  document.body.insertAdjacentHTML("beforeend", `<svg width="0" height="0" class="dither-defs" aria-hidden="true">${filter("dither", tile, 8)}</svg>`);
+  // The windows follow the scene's filter (html[data-filter], see aqua.css): the Bayer dither for the dithered
+  // ones, the blue-noise one for blue noise, none for the smooth ones.
+  const NAMES = ["bayer", "blue", "clean", "palette", "glow", "crt", "halftone"];
+  let blue = false;
+  const follow = () => {
+    document.documentElement.dataset.filter = NAMES[cfg.filter];
+    if (cfg.filter === 1 && !blue) {
+      blue = true;
+      const c = document.createElement("canvas");
+      c.width = c.height = BLUE_N;
+      const img = c.getContext("2d")!.createImageData(BLUE_N, BLUE_N), noise = blueNoise();
+      for (let i = 0; i < noise.length; i++) img.data.set([noise[i], noise[i], noise[i], 255], i * 4);
+      c.getContext("2d")!.putImageData(img, 0, 0);
+      document.querySelector(".dither-defs")!.insertAdjacentHTML("beforeend", filter("dither-blue", c.toDataURL(), BLUE_N));
+    }
+  };
+  follow();
+  onSetting((key) => { if (key === "filter") follow(); });
 }
 
 // cursor sparkle trail
@@ -1145,7 +1165,7 @@ const DRAWN: Record<string, { img: string; hx: number; hy: number; tilt?: [numbe
   wish: { img: "wish", hx: 29, hy: 5 },
 };
 // (what gets the hand in aqua.css)
-const LINKISH = "a, button, .counter .ok, .vol-pop input, .cheat input";
+const LINKISH = "a, button, .counter .ok, .vol-pop input, .cheat input, .cheat select";
 const sceneCursor = (x: number, y: number) =>
   meteorNear(x, y) >= 0 ? "wish"
   : onSkyBody(x, y) ? "time"
@@ -2046,7 +2066,7 @@ const glass: AquaGlass | undefined = createAquaGlass({
   uniforms: { u_progress: progress, u_night: nightLevel, u_rain: rainLevel, u_flash: flashLevel, u_rainbow: rainbowLevel },
   sprites: drawFish,
   // scene pixels of cfg.pixel css px (3), ordered-dithered to cfg.colours levels per channel (8)
-  dither: { size: atStart.pixel, levels: atStart.colours },
+  dither: { size: atStart.pixel, levels: atStart.colours, mode: () => cfg.filter },
   // ripples and bubble clouds live in the scene, which scrolls by camera() (shader: progress*V*.95)
   camera,
   // ripples only start below the waterline (shader WL = V*.86)
@@ -2326,7 +2346,7 @@ if (sound) {
 {
   const CODE = ["arrowup", "arrowup", "arrowdown", "arrowdown", "arrowleft", "arrowright", "arrowleft", "arrowright", "b", "a"];
   const show = (s: Setting, v: number) =>
-    s.toggle ? (v ? "On" : "Off") : s.unit === "×" ? `${v}×` : s.unit === "%" ? `${v}%` : s.unit ? `${v} ${s.unit}` : `${v}`;
+    s.options ? "" : s.toggle ? (v ? "On" : "Off") : s.unit === "×" ? `${v}×` : s.unit === "%" ? `${v}%` : s.unit ? `${v} ${s.unit}` : `${v}`;
   let win: HTMLElement | null = null;
   const build = () => {
     const w = document.createElement("article");
@@ -2340,16 +2360,19 @@ if (sound) {
       <div class="xp-body cheats-body">
         <p class="cheats-note">Cheat code accepted! Change how the aquarium runs; it's saved in this browser only.</p>
         ${groups.map((g) => `<fieldset><legend>${g}</legend>${SETTINGS.filter((s) => s.group === g).map((s) => `
-          <label class="cheat"><span>${s.label}${s.reload ? ' <i title="applies after a reload">↻</i>' : ""}</span>${s.toggle
+          <label class="cheat"><span>${s.label}${s.reload ? ' <i title="applies after a reload">↻</i>' : ""}</span>${s.options
+            ? `<select data-key="${s.key}">${s.options.map((o, i) => `<option value="${i}">${o}</option>`).join("")}</select>`
+            : s.toggle
             ? `<input type="checkbox" data-key="${s.key}">`
             : `<input type="range" data-key="${s.key}" min="${s.min}" max="${s.max}" step="${s.step}">`}<output></output></label>`).join("")}</fieldset>`).join("")}
         <div class="cheats-foot"><button type="button" class="cheats-btn" data-act="reset">Reset all</button><span class="cheats-reload" hidden>↻ Reload to apply <button type="button" class="cheats-btn" data-act="reload">Reload</button></span></div>
       </div>`;
     // each control shows its value (and a range fills its track up to the thumb)
     const sync = () => {
-      for (const input of w.querySelectorAll<HTMLInputElement>("input[data-key]")) {
+      for (const input of w.querySelectorAll<HTMLInputElement>("[data-key]")) {
         const s = SETTINGS.find((x) => x.key === input.dataset.key)!, v = cfg[s.key];
         if (s.toggle) input.checked = !!v;
+        else if (s.options) input.value = String(v);
         else {
           input.value = String(v);
           input.style.setProperty("--v", `${((v - s.min) / (s.max - s.min)) * 100}%`);
@@ -2387,7 +2410,7 @@ if (sound) {
   const typed: string[] = [];
   window.addEventListener("keydown", (e) => {
     if (e.key === "Escape" && win?.isConnected) { toggle(false); return; }
-    // (not while typing into a control, where arrows move it)
+    // (not while using a control, where arrows move it)
     if (targetOf(e).closest("input, textarea, select")) return;
     typed.push(e.key.toLowerCase());
     if (typed.length > CODE.length) typed.shift();

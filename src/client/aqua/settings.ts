@@ -1,3 +1,5 @@
+import { FILTERS } from "./glass";
+
 // ---------- local settings ----------
 // The aquarium's limits and pacing, changed in the settings window (the Konami code opens it, or ?cheats) and
 // kept in this browser only (localStorage "aqua-settings", only the ones changed from their defaults). The
@@ -26,12 +28,13 @@ export const DEFAULTS = {
   drawnCursor: 1,
   sparkles: 1,
   screensaver: 60,
+  filter: 0,
 };
 export type SettingKey = keyof typeof DEFAULTS;
 
-// how one shows in the window: its group, label, range and unit; a toggle is 0/1; `reload` ones apply after
-// a reload
-export interface Setting { key: SettingKey; group: string; label: string; min: number; max: number; step: number; unit?: string; toggle?: boolean; reload?: boolean }
+// how one shows in the window: its group, label, range and unit; a toggle is 0/1, a choice the index of one
+// of its options; `reload` ones apply after a reload
+export interface Setting { key: SettingKey; group: string; label: string; min: number; max: number; step: number; unit?: string; toggle?: boolean; options?: string[]; reload?: boolean }
 export const SETTINGS: Setting[] = [
   { key: "food", group: "Sea", label: "Food in the water at once", min: 5, max: 200, step: 5 },
   { key: "foodRest", group: "Sea", label: "Food lies on the sand for", min: 2, max: 60, step: 1, unit: "s" },
@@ -49,6 +52,7 @@ export const SETTINGS: Setting[] = [
   { key: "stormChance", group: "Sky", label: "Rain that turns to storm", min: 0, max: 100, step: 5, unit: "%" },
   { key: "rainbowSec", group: "Sky", label: "A rainbow lasts", min: 10, max: 300, step: 10, unit: "s" },
   { key: "fireflies", group: "Sky", label: "Fireflies", min: 0, max: 4, step: 0.25, unit: "×" },
+  { key: "filter", group: "Display", label: "Filter", min: 0, max: FILTERS.length - 1, step: 1, options: FILTERS },
   { key: "pixel", group: "Display", label: "Pixel size", min: 1, max: 6, step: 1, unit: "px", reload: true },
   { key: "colours", group: "Display", label: "Colour levels", min: 2, max: 32, step: 1, reload: true },
   { key: "drawnCursor", group: "Display", label: "Animated cursor", min: 0, max: 1, step: 1, toggle: true, reload: true },

@@ -54,7 +54,7 @@ html {
   cursor: url("/assets/cursor/arrow.png") 8 4, default;
   cursor: image-set(url("/assets/cursor/arrow.png") 1x, url("/assets/cursor/arrow@2x.png") 2x) 8 4, default;
 }
-a, button, .counter .ok, .vol-pop input, .cheat input {
+a, button, .counter .ok, .vol-pop input, .cheat input, .cheat select {
   cursor: url("/assets/cursor/link.png") 11 1, pointer;
   cursor: image-set(url("/assets/cursor/link.png") 1x, url("/assets/cursor/link@2x.png") 2x) 11 1, pointer;
 }
@@ -379,6 +379,9 @@ button.tbtn[aria-pressed="false"] { color: #98a6b8; }
 .cheat { display: grid; grid-template-columns: 1fr 96px 58px; align-items: center; gap: 8px; min-height: 22px; }
 .cheat input[type="range"] { width: 96px; }
 .cheat input[type="checkbox"] { justify-self: start; width: 16px; height: 16px; margin: 0; accent-color: #1774e6; }
+/* a choice spans the control and value columns */
+.cheat select { grid-column: 2 / 4; min-width: 0; padding: 2px 4px; border: 1px solid rgb(60 90 130 / .45); border-radius: 4px; color: #0b2d5e; font: 12px var(--ui); background: linear-gradient(#fff, #eef3f9); }
+.cheat:has(select) output { display: none; }
 .cheat i { font-style: normal; color: #1774e6; }
 .cheat output { font-variant-numeric: tabular-nums; color: #0b3a8a; text-align: right; white-space: nowrap; }
 .cheats-foot { display: flex; align-items: center; justify-content: space-between; gap: 8px; color: #0b3a8a; }
@@ -511,6 +514,10 @@ html[data-activity="idle"] .lcd-link { display: none; }
    Safari places the filter's user space (the feImage tile) at the enclosing layer's origin, so every part
    below the window's top-left corner otherwise filtered to nothing. */
 .xp > * { filter: url(#dither); will-change: transform; }
+/* the windows follow the scene's filter (html[data-filter], script): blue-noise grain, or none for the smooth
+   filters */
+html[data-filter="blue"] .xp > * { filter: url(#dither-blue); }
+html:is([data-filter="clean"], [data-filter="glow"], [data-filter="crt"], [data-filter="halftone"]) .xp > * { filter: none; }
 /* Windows rest translucent over the water and come forward when used. filter: opacity() rather than
    opacity, which the reveal animation holds at 1. Only where hover exists, so touch keeps them solid. */
 @media (hover: hover) {

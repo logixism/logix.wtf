@@ -1,6 +1,8 @@
 // Pixel-art scene renderer: pass 1 draws a procedural scene (plus a script-drawn sprite layer) into a low-res
-// texture, ordered-dithered; pass 2 draws it crisp to the screen with a touch of film grain. Also runs a
-// pointer-driven ripple simulation and click-spawned bubble clouds the scene can read.
+// texture, ordered-dithered (or finished with another filter; see FILTERS); pass 2 draws it crisp to the
+// screen with a touch of film grain. Also runs a pointer-driven ripple simulation and click-spawned bubble
+// clouds the scene can read.
+import { BLUE_N, blueNoise } from "./bluenoise";
 
 const HELPERS = /* glsl */ `
 #define TAU 6.28318530718
@@ -105,11 +107,20 @@ float rippleHeight(vec2 p){
 }
 `;
 
+// The filters (dither.mode): how the scene's pixels are finished. 0: ordered (Bayer) dither to u_levels per
+// channel; 1: the same with a blue-noise threshold (fine grain, no crosshatch); 2: clean pixels, full colour;
+// 3: a fixed 16-colour palette, lightly dithered; 4: glow (clean pixels with bloom and a touch of colour
+// fringing toward the edges); 5: CRT (scanlines, an RGB phosphor mask, a curved screen and vignette);
+// 6: halftone (each pair of scene pixels a round dot, bigger the brighter).
+export const FILTERS = ["Bayer dither (classic)", "Blue-noise dither", "Clean pixels", "Retro palette", "Glow", "CRT", "Halftone"];
+
 const SCENE_FS = (scene: string) => /* glsl */ `#version 300 es
 precision highp float;
 uniform vec2 u_sceneRes;
 uniform vec2 u_cell;    // css px covered by one scene pixel
-uniform float u_levels; // ordered-dither levels per channel; 0 = off
+uniform float u_levels; // dither levels per channel
+uniform float u_mode;   // the filter (see FILTERS)
+uniform sampler2D u_blue; // blue-noise thresholds (mode 1), BLUE_N square
 uniform sampler2D u_sprites; // script-drawn sprite layer, one texel per scene pixel
 uniform float u_spritesOn;
 out vec4 o;
@@ -119,6 +130,12 @@ ${scene}
 float bayer2(vec2 a){ a = floor(a); return fract(a.x*.5 + a.y*a.y*.75); }
 float bayer4(vec2 a){ return bayer2(a*.5)*.25 + bayer2(a); }
 float bayer8(vec2 a){ return bayer4(a*.5)*.25 + bayer2(a); }
+// the retro palette: Aero sky and sea blues, whites, grass greens, sand, and warm accents
+const vec3 PAL[16] = vec3[16](
+  vec3(.039,.184,.525), vec3(.043,.275,.722), vec3(.114,.498,.910), vec3(.353,.682,.961),
+  vec3(.749,.902,1.), vec3(1.), vec3(.184,.827,.878), vec3(.051,.561,.604),
+  vec3(.024,.165,.361), vec3(.608,.890,.259), vec3(.247,.651,.227), vec3(.110,.369,.165),
+  vec3(.945,.875,.627), vec3(1.,.541,.165), vec3(.839,.251,.173), vec3(1.,.847,.290));
 void main(){
   vec2 p = vec2(gl_FragCoord.x, u_sceneRes.y-gl_FragCoord.y)*u_cell;
   vec3 c = max(scene(p), 0.);
@@ -126,31 +143,99 @@ void main(){
     vec4 s = texelFetch(u_sprites, ivec2(gl_FragCoord.x, u_sceneRes.y - gl_FragCoord.y), 0);
     c = mix(c, s.rgb, s.a);
   }
-  if(u_levels > 0.){
+  if(u_mode < 1.5){
+    float t = u_mode < .5 ? bayer8(gl_FragCoord.xy) : texelFetch(u_blue, ivec2(mod(gl_FragCoord.xy, vec2(textureSize(u_blue, 0)))), 0).r;
     float n = u_levels - 1.;
-    c = floor(min(c, 1.)*n + bayer8(gl_FragCoord.xy)) / n;
+    c = floor(min(c, 1.)*n + t) / n;
+  } else if(u_mode > 2.5 && u_mode < 3.5){
+    // the nearest palette colour to the pixel nudged by the Bayer threshold
+    vec3 d = min(c, 1.) + (bayer8(gl_FragCoord.xy) - .5)*.14;
+    float best = 1e9; vec3 pick = PAL[0];
+    for(int i = 0; i < 16; i++){
+      vec3 e = (d - PAL[i])*vec3(.9,1.2,.8);
+      float k = dot(e, e);
+      if(k < best){ best = k; pick = PAL[i]; }
+    }
+    c = pick;
   }
   o = vec4(c, 1.);
 }
 `;
 
-// Scene pixels drawn nearest-neighbour, plus a faint per-frame grain.
+// The glow filter's bloom: the bright parts of the scene blurred wide (32 taps on a spiral, at scene
+// resolution, so it stays cheap).
+const BLOOM_FS = /* glsl */ `#version 300 es
+precision highp float;
+uniform sampler2D u_scene;
+uniform vec2 u_res;
+out vec4 o;
+void main(){
+  vec2 uv = gl_FragCoord.xy/u_res;
+  vec3 acc = vec3(0.); float wsum = 0.;
+  for(int i = 0; i < 32; i++){
+    float a = float(i)*2.39996, r = sqrt(float(i) + .5)/sqrt(32.)*12.;
+    vec3 c = texture(u_scene, uv + vec2(cos(a), sin(a))*r/u_res).rgb;
+    float w = exp(-r*r/70.);
+    acc += c*smoothstep(.62, 1., dot(c, vec3(.3,.59,.11)))*w;
+    wsum += w;
+  }
+  o = vec4(acc/wsum, 1.);
+}
+`;
+
+// Scene pixels drawn nearest-neighbour, plus a faint per-frame grain; the glow, CRT and halftone filters are
+// finished here, at screen resolution.
 const COMP_FS = /* glsl */ `#version 300 es
 precision highp float;
 uniform sampler2D u_scene;
+uniform sampler2D u_bloom;
 uniform vec2 u_span;  // css size the scene texture covers (>= the screen when cells overhang)
 uniform vec2 u_px;    // canvas size in device px
 uniform float u_dpr;
 uniform float u_time;
+uniform float u_mode; // the filter (see FILTERS)
+uniform float u_cell; // css px per scene pixel
 out vec4 o;
 
 float hash21(vec2 p){ vec3 p3=fract(vec3(p.xyx)*.1031); p3+=dot(p3,p3.yzx+33.33); return fract((p3.x+p3.y)*p3.z); }
-
-void main(){
-  vec2 p = vec2(gl_FragCoord.x, u_px.y-gl_FragCoord.y)/u_dpr;
+vec3 fetch(vec2 p){
   ivec2 sz = textureSize(u_scene, 0);
   ivec2 t = ivec2(floor(vec2(p.x/u_span.x, 1.-p.y/u_span.y)*vec2(sz)));
-  vec3 col = texelFetch(u_scene, clamp(t, ivec2(0), sz-1), 0).rgb;
+  return texelFetch(u_scene, clamp(t, ivec2(0), sz-1), 0).rgb;
+}
+
+void main(){
+  vec2 p = vec2(gl_FragCoord.x, u_px.y-gl_FragCoord.y)/u_dpr, view = u_px/u_dpr;
+  vec3 col;
+  if(u_mode > 4.5 && u_mode < 5.5){
+    // CRT: a gently curved screen (black past its edges), dark between the scanlines (one per scene pixel
+    // row), a phosphor mask of RGB stripes, a little brighter overall to make up, and a vignette
+    vec2 q = p/view*2. - 1.;
+    vec2 w = q*(1. + .045*dot(q, q))/1.09;
+    if(abs(w.x) > 1. || abs(w.y) > 1.){ o = vec4(0., 0., 0., 1.); return; }
+    p = (w*.5 + .5)*view;
+    col = fetch(p);
+    col *= mix(.62, 1.12, sin(3.14159*fract(p.y/u_cell)));
+    float m = mod(gl_FragCoord.x, 3.);
+    col *= (m < 1. ? vec3(1.,.8,.8) : m < 2. ? vec3(.8,1.,.8) : vec3(.8,.8,1.))*1.14;
+    col *= 1. - .28*dot(w, w);
+  } else if(u_mode > 5.5){
+    // halftone: a dot per two scene pixels, in their colour, sized by brightness, on a dark ground
+    float cs = u_cell*2.;
+    vec2 c0 = (floor(p/cs) + .5)*cs;
+    vec3 c = fetch(c0);
+    float r = cs*.5*(.3 + .8*sqrt(dot(c, vec3(.3,.59,.11))));
+    col = mix(c*.2, c*1.1, smoothstep(r + .7/u_dpr, r - .7/u_dpr, length(p - c0)));
+  } else {
+    col = fetch(p);
+    if(u_mode > 3.5){
+      // glow: red and blue a touch apart toward the edges, and the bloom over it all
+      vec2 ab = (p/view - .5)*2.5;
+      col.r = fetch(p + ab).r;
+      col.b = fetch(p - ab).b;
+      col += texture(u_bloom, vec2(p.x/u_span.x, 1.-p.y/u_span.y)).rgb*.6;
+    }
+  }
   col += (hash21(gl_FragCoord.xy + fract(u_time)*91.) - .5)/200.;
   o = vec4(col, 1.);
 }
@@ -228,7 +313,8 @@ export type AquaGlass = {
 export type AquaGlassOptions = {
   canvas: HTMLCanvasElement;
   scene: string;
-  dither: { size: number; levels: number };
+  // mode: the filter now (an index into FILTERS; read every frame, so it can change live)
+  dither: { size: number; levels: number; mode?: () => number };
   uniforms?: Record<string, () => number>;
   camera?: () => number;
   ripples?: { active?: (x: number, y: number) => boolean } | null;
@@ -242,7 +328,8 @@ export type AquaGlassOptions = {
 // `ripples` enables a pointer-driven wave simulation the scene reads via rippleGrad(p):
 // { active?: (x, y) => boolean }.
 // `dither` makes the scene pixel art: { size: css px per scene pixel (snapped to whole device px), levels:
-// colours per channel }. Scene pixels are drawn crisp and ordered-dithered.
+// colours per channel, mode: the filter (see FILTERS) }. Scene pixels are drawn crisp and, by default,
+// ordered-dithered.
 // `sprites(ctx)` draws over the scene every frame, before dithering, into a 2D canvas at scene resolution
 // whose transform maps css px (so sprites pixelate and dither with the scene).
 // `clickBubbles(x, y)` decides whether a click there releases bubbles (default: everywhere).
@@ -255,6 +342,9 @@ export function createAquaGlass({ canvas, scene, dither, uniforms = {}, camera =
 
   const sceneProg = program(gl, SCENE_FS(scene));
   const compProg = program(gl, COMP_FS);
+  // the glow filter's bloom (made the first time it's used) and the blue-noise thresholds (likewise)
+  let bloomProg: Program | null = null, blueTex: WebGLTexture | null = null;
+  const bloomTex = gl.createTexture(), bloomFbo = gl.createFramebuffer();
 
   const rip = ripples && gl.getExtension("EXT_color_buffer_float") ? ripples : null;
   const simProg = rip && program(gl, RIPPLE_FS);
@@ -309,6 +399,14 @@ export function createAquaGlass({ canvas, scene, dither, uniforms = {}, camera =
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
     gl.bindFramebuffer(gl.FRAMEBUFFER, fbo);
     gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, tex, 0);
+    gl.bindTexture(gl.TEXTURE_2D, bloomTex);
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, sw, sh, 0, gl.RGBA, gl.UNSIGNED_BYTE, null);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+    gl.bindFramebuffer(gl.FRAMEBUFFER, bloomFbo);
+    gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, bloomTex, 0);
     if (rip) {
       simW = Math.ceil(cssW / 4);
       simH = Math.ceil(cssH / 4);
@@ -406,6 +504,18 @@ export function createAquaGlass({ canvas, scene, dither, uniforms = {}, camera =
       gl.activeTexture(gl.TEXTURE0);
     }
 
+    const mode = dither.mode?.() ?? 0;
+    if (mode === 1 && !blueTex) {
+      blueTex = gl.createTexture();
+      gl.activeTexture(gl.TEXTURE3);
+      gl.bindTexture(gl.TEXTURE_2D, blueTex);
+      gl.pixelStorei(gl.UNPACK_ALIGNMENT, 1);
+      gl.texImage2D(gl.TEXTURE_2D, 0, gl.R8, BLUE_N, BLUE_N, 0, gl.RED, gl.UNSIGNED_BYTE, blueNoise());
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.NEAREST);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.NEAREST);
+      gl.activeTexture(gl.TEXTURE0);
+    }
+
     // Scene pass
     gl.bindFramebuffer(gl.FRAMEBUFFER, fbo);
     gl.viewport(0, 0, sw, sh);
@@ -414,6 +524,13 @@ export function createAquaGlass({ canvas, scene, dither, uniforms = {}, camera =
     gl.uniform2f(sl.u_sceneRes, sw, sh);
     gl.uniform2f(sl.u_cell, cellX, cellY);
     gl.uniform1f(sl.u_levels, dither.levels);
+    gl.uniform1f(sl.u_mode, mode);
+    gl.uniform1i(sl.u_blue, 3);
+    if (blueTex) {
+      gl.activeTexture(gl.TEXTURE3);
+      gl.bindTexture(gl.TEXTURE_2D, blueTex);
+      gl.activeTexture(gl.TEXTURE0);
+    }
     gl.uniform1i(sl.u_sprites, 2);
     gl.uniform1f(sl.u_spritesOn, sprites ? 1 : 0);
     gl.uniform2f(sl.u_res, cssW, cssH);
@@ -427,12 +544,29 @@ export function createAquaGlass({ canvas, scene, dither, uniforms = {}, camera =
     gl.drawArrays(gl.TRIANGLES, 0, 3);
     gl.bindTexture(gl.TEXTURE_2D, tex);
 
+    // Bloom pass (glow filter only), into texture unit 4
+    if (mode === 4) {
+      bloomProg ??= program(gl, BLOOM_FS);
+      gl.bindFramebuffer(gl.FRAMEBUFFER, bloomFbo);
+      gl.viewport(0, 0, sw, sh);
+      gl.useProgram(bloomProg.p);
+      gl.uniform1i(bloomProg.loc.u_scene, 0);
+      gl.uniform2f(bloomProg.loc.u_res, sw, sh);
+      gl.drawArrays(gl.TRIANGLES, 0, 3);
+      gl.activeTexture(gl.TEXTURE4);
+      gl.bindTexture(gl.TEXTURE_2D, bloomTex);
+      gl.activeTexture(gl.TEXTURE0);
+    }
+
     // Composite pass
     gl.bindFramebuffer(gl.FRAMEBUFFER, null);
     gl.viewport(0, 0, W, H);
     gl.useProgram(compProg.p);
     const cl = compProg.loc;
     gl.uniform1i(cl.u_scene, 0);
+    gl.uniform1i(cl.u_bloom, 4);
+    gl.uniform1f(cl.u_mode, mode);
+    gl.uniform1f(cl.u_cell, cellX);
     gl.uniform2f(cl.u_span, sw * cellX, sh * cellY);
     gl.uniform2f(cl.u_px, W, H);
     gl.uniform1f(cl.u_dpr, W / cssW);
