@@ -558,11 +558,6 @@ const drawWeather = (ctx: CanvasRenderingContext2D, now: number, dt: number, cam
     }
   }
 };
-window.addEventListener("pointermove", (e) => {
-  const free = targetOf(e).closest("a, button, .xp") === null, root = document.documentElement.classList;
-  root.toggle("over-sky", free && onSkyBody(e.clientX, e.clientY));
-  root.toggle("over-sand", free && e.clientY + camera() > floorAt(e.clientX) - 6);
-}, { passive: true });
 
 // ---------- fish ----------
 // Kenney fish sprites (CC0, see /assets/fish/CREDITS.md), drawn into the scene's sprite layer so they are
@@ -975,15 +970,22 @@ const drawFireflies = (ctx: CanvasRenderingContext2D, now: number, dt: number, c
     }
   }
 };
-// a click on (or near) a shooting star's streak: wish on it
-const wishAt = (x: number, y: number) => {
+// the shooting star whose recent path (its tail and the last WISH_GRACE s) passes within 34 px of (x, y), as
+// an index into meteors; -1 if none
+const meteorNear = (x: number, y: number) => {
   const now = seaNow(), cam = camera();
   for (let i = meteors.length - 1; i >= 0; i--) {
     const m = meteors[i], { age, hx, hy } = meteorAt(m, now, cam), speed = Math.hypot(m.vx, m.vy);
-    // distance from the click to the path it has flown along lately (its tail and the last WISH_GRACE s)
     const back = Math.min(age, m.len / speed + WISH_GRACE);
     const dx = -m.vx * back, dy = -m.vy * back, k = Math.max(0, Math.min(1, ((x - hx) * dx + (y - hy) * dy) / (dx * dx + dy * dy || 1)));
-    if (Math.hypot(x - (hx + dx * k), y - (hy + dy * k)) > 34) continue;
+    if (Math.hypot(x - (hx + dx * k), y - (hy + dy * k)) <= 34) return i;
+  }
+  return -1;
+};
+// a click on (or near) a shooting star's streak: wish on it
+const wishAt = (x: number, y: number) => {
+  const i = meteorNear(x, y);
+  if (i >= 0) {
     meteors.splice(i, 1);
     sound?.chime([1568, 1975.5, 2349.3, 3136, 3951], { x, gain: 0.07, gap: 0.06, wet: 0.75, decay: 2 });
     const colors = ["#ffffff", "#bff6ff", "#ffd6f7", "#fff6b0"];
@@ -1004,6 +1006,45 @@ const wishAt = (x: number, y: number) => {
   }
   return false;
 };
+
+// ---------- cursor ----------
+// What a click on the scene would do there, shown as html[data-cursor] (the cursors are in aqua.css), in the
+// order the click handler below tries them: a wish on a shooting star, night on the sun or day on the moon, a
+// plant on the sand, bubbles in the water, a pinch of flakes in the sky; nothing over windows, links and
+// buttons. It's worked out every frame from where the pointer last was, not only when it moves, since the sun
+// sets, stars fly by and the page scrolls under a still pointer. (What element is under it is looked up again
+// on scroll and every 100 ms otherwise, not every frame, which would force a hit test each time.)
+const sceneCursor = (x: number, y: number) =>
+  meteorNear(x, y) >= 0 ? "wish"
+  : onSkyBody(x, y) ? (night < 0.5 ? "moon" : "sun")
+  : y + camera() > floorAt(x) - 6 ? "shovel"
+  : y > waterline() ? "bubbles"
+  : "pinch";
+{
+  const root = document.documentElement, onUi = (el: Element | null) => !!el?.closest("a, button, .xp");
+  let at: Point | null = null, ui = false, looked = 0, shown = "";
+  window.addEventListener("pointermove", (e) => {
+    if (e.pointerType === "touch") return;
+    at = [e.clientX, e.clientY];
+    ui = onUi(targetOf(e));
+    looked = performance.now();
+  }, { passive: true });
+  window.addEventListener("scroll", () => { looked = 0; }, { passive: true });
+  root.addEventListener("pointerleave", () => { at = null; });
+  const tick = () => {
+    requestAnimationFrame(tick);
+    if (at && performance.now() - looked > 100) {
+      ui = onUi(document.elementFromPoint(at[0], at[1]));
+      looked = performance.now();
+    }
+    const c = at && !ui ? sceneCursor(at[0], at[1]) : "";
+    if (c === shown) return;
+    shown = c;
+    if (c) root.dataset.cursor = c;
+    else delete root.dataset.cursor;
+  };
+  requestAnimationFrame(tick);
+}
 
 window.addEventListener("pointerdown", (e) => {
   if (e.button !== 0 || targetOf(e).closest("a, button, .xp")) return;

@@ -53,11 +53,36 @@ html {
   cursor: url("/assets/cursor/arrow.png") 4 3, default;
   cursor: image-set(url("/assets/cursor/arrow.png") 1x, url("/assets/cursor/arrow@2x.png") 2x) 4 3, default;
 }
-/* html.over-sky / .over-sand: the pointer is on the sun or moon (toggles day and night) or on the sea floor
-   (plants something); both set by script */
-a, button, .counter .ok, .vol-pop input, html.over-sky, html.over-sand {
+a, button, .counter .ok, .vol-pop input {
   cursor: url("/assets/cursor/link.png") 11 2, pointer;
   cursor: image-set(url("/assets/cursor/link.png") 1x, url("/assets/cursor/link@2x.png") 2x) 11 2, pointer;
+}
+/* What a click on the scene would do there, set by script as html[data-cursor] (see "cursor" in page.ts):
+   plant on the sand, night on the sun, day on the moon, wish on a shooting star, bubbles in the water, a pinch
+   of flakes in the sky. Twemoji (CC-BY 4.0, see assets/cursor/CREDITS.md). */
+html[data-cursor="shovel"] {
+  cursor: url("/assets/cursor/shovel.png") 2 28, pointer;
+  cursor: image-set(url("/assets/cursor/shovel.png") 1x, url("/assets/cursor/shovel@2x.png") 2x) 2 28, pointer;
+}
+html[data-cursor="moon"] {
+  cursor: url("/assets/cursor/moon.png") 16 16, pointer;
+  cursor: image-set(url("/assets/cursor/moon.png") 1x, url("/assets/cursor/moon@2x.png") 2x) 16 16, pointer;
+}
+html[data-cursor="sun"] {
+  cursor: url("/assets/cursor/sun.png") 16 15, pointer;
+  cursor: image-set(url("/assets/cursor/sun.png") 1x, url("/assets/cursor/sun@2x.png") 2x) 16 15, pointer;
+}
+html[data-cursor="wish"] {
+  cursor: url("/assets/cursor/wish.png") 22 20, pointer;
+  cursor: image-set(url("/assets/cursor/wish.png") 1x, url("/assets/cursor/wish@2x.png") 2x) 22 20, pointer;
+}
+html[data-cursor="bubbles"] {
+  cursor: url("/assets/cursor/bubbles.png") 9 9, pointer;
+  cursor: image-set(url("/assets/cursor/bubbles.png") 1x, url("/assets/cursor/bubbles@2x.png") 2x) 9 9, pointer;
+}
+html[data-cursor="pinch"] {
+  cursor: url("/assets/cursor/pinch.png") 27 12, pointer;
+  cursor: image-set(url("/assets/cursor/pinch.png") 1x, url("/assets/cursor/pinch@2x.png") 2x) 27 12, pointer;
 }
 /* Rotating decorations (orbiting bubbles) must never widen the page. */
 html, body { overflow-x: clip; }
