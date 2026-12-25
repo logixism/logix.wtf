@@ -12,6 +12,10 @@ A Frutiger Aero / Windows XP aquarium: a WebGL pixel-art scene (sky, hills, sea)
 - `src/pages/api/swarm.ts`, `src/server/swarm.ts`, `src/shared/swarm.ts`: other visitors, in memory on the one server. `GET ?tab=&device=` joins and streams everyone's position (server-sent events), `POST {tab, x, y}` moves you; at most 60 visitors, 6 per address. Names come from the device id with fixed word lists, so nobody picks their own.
 - `public/assets/`: fish and rare-visitor sprites, cursors, sounds and font; sources and licenses in each folder's `CREDITS.md` / `OFL-TitanOne.txt`. `public/og.png` is the link preview, the favicons are the orange fish.
 
+Sound starts on the first click, tap or keypress. The speaker button or **M** toggles mute; hover the speaker to adjust volume. Both choices persist in this browser. Scroll through the waterline to hear the air and underwater mix change. Shallow bubble clicks pop at the surface; deeper ones play lower. **Pause the sea** winds down the ambience without muting the controls.
+
+To tune the mix, `page.ts` lists each sample family as a take count or an array of dB trims in file order. The trims use the loudest 400 ms of each recording (EBU R128 momentary loudness). `sound.ts` avoids immediate repeats and schedules overlapping ambience on the audio clock so loops don't pile up in muted or hidden tabs.
+
 The CSP allows no inline style attributes, so per-element values live in the stylesheet or are set from script.
 
 ## Unlisted map viewer

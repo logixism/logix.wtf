@@ -13,7 +13,7 @@
 // gesture), so the very first click already makes a sound. Beds, and the one-shots in `later` (rare, heavy
 // sounds no one needs right away), load after that first gesture.
 //
-//   shots: { name: variants }  -> files `${name}.mp3`, or `${name}-1.mp3`..`${name}-n.mp3` with n > 1
+//   shots: { name: count or per-take dB trims } -> `${name}.mp3`, or `${name}-1.mp3`..`${name}-n.mp3`
 //   later: { name: variants }  -> the same, loaded after the first gesture
 //   beds:  { name: bus }       -> looping `${name}.mp3`, silent until given a level with bed()
 //
@@ -51,25 +51,25 @@ export type Sound = {
   readonly level: number;
   setLevel(level: number): void;
 };
+type Shots = Record<string, number | number[]>;
 export type SoundOptions = {
   base: string;
-  shots: Record<string, number>;
-  later?: Record<string, number>;
+  shots: Shots;
+  later?: Shots;
   beds: Record<string, Bus>;
   volume?: number;
   level?: number;
   storeKey?: string;
 };
 
-type Sample = { buf: AudioBuffer; start: number };
-type BusNodes = { input: GainNode; filter: BiquadFilterNode; send: GainNode };
+type Sample = { buf: AudioBuffer; start: number; gain: number };
+type BusNodes = { input: BiquadFilterNode; wet: BiquadFilterNode; send: GainNode };
 interface BedState {
   bus: Bus;
   level: number;
   buf: AudioBuffer | null;
   gain: GainNode | null;
   srcs: Set<AudioBufferSourceNode>;
-  timer: number;
 }
 
 export function createSound({ base, shots, later = {}, beds, volume = 1, level: startLevel = 1, storeKey = "sound" }: SoundOptions): Sound | null {
@@ -78,27 +78,32 @@ export function createSound({ base, shots, later = {}, beds, volume = 1, level: 
 
   const rand = (a: number, b: number) => a + Math.random() * (b - a);
   const decoder = new OfflineAudioContext(1, 1, 44100);
-  const load = async (file: string): Promise<Sample> => {
+  const load = async (file: string, db = 0): Promise<Sample> => {
     const buf = await decoder.decodeAudioData(await (await fetch(base + file)).arrayBuffer());
     // skip the codec's leading silence (mp3 frames start padded), so a sound lands with its visual
     const d = buf.getChannelData(0);
     let i = 0;
     while (i < d.length && Math.abs(d[i]) < 0.002) i++;
-    return { buf, start: Math.max(0, i - 32) / buf.sampleRate };
+    return { buf, start: Math.max(0, i - 32) / buf.sampleRate, gain: 10 ** (db / 20) };
   };
-  const samples = new Map<string, Sample[]>(); // name -> variants [{ buf, start }]
-  const loadShots = (set: Record<string, number>) => {
-    for (const [name, n] of Object.entries(set)) {
-      const files = n > 1 ? Array.from({ length: n }, (_, i) => `${name}-${i + 1}.mp3`) : [`${name}.mp3`];
-      Promise.all(files.map(load)).then((v) => samples.set(name, v), () => {});
+  const samples = new Map<string, { takes: Sample[]; last: number; at: number }>();
+  const loadShots = (set: Shots) => {
+    for (const [name, spec] of Object.entries(set)) {
+      const n = typeof spec === "number" ? spec : spec.length;
+      const files = Array.from({ length: n }, (_, i) =>
+        load(n > 1 ? `${name}-${i + 1}.mp3` : `${name}.mp3`, typeof spec === "number" ? 0 : spec[i]));
+      Promise.all(files).then((takes) => samples.set(name, { takes, last: -1, at: -Infinity }), () => {});
     }
   };
-  if (document.readyState === "complete") setTimeout(() => loadShots(shots), 300);
-  else addEventListener("load", () => setTimeout(() => loadShots(shots), 300), { once: true });
+  if (document.readyState === "complete") loadShots(shots);
+  else addEventListener("load", () => loadShots(shots), { once: true });
 
   let ctx: AudioContext | null = null, master: GainNode, verb: ConvolverNode, noise: AudioBuffer;
   let buses: Record<Bus, BusNodes>;
-  const bedState = Object.fromEntries(Object.entries(beds).map(([name, bus]): [string, BedState] => [name, { bus, level: 0, buf: null, gain: null, srcs: new Set(), timer: 0 }]));
+  // The view can settle before the first gesture; keep its mix even without a context.
+  const cutoff = { ui: 20000, air: 20000, water: 20000 };
+  const sends = { ui: 0.08, air: 0.08, water: 0.08 };
+  const bedState = Object.fromEntries(Object.entries(beds).map(([name, bus]): [string, BedState] => [name, { bus, level: 0, buf: null, gain: null, srcs: new Set() }]));
   let muted = localStorage.getItem(storeKey) === "off", frozen = false;
   let level = Math.min(1, Math.max(0, Number(localStorage.getItem(`${storeKey}-level`) ?? startLevel)));
   // the master gain for the current level: squared, so the slider feels even to the ear
@@ -121,14 +126,18 @@ export function createSound({ base, shots, later = {}, beds, volume = 1, level: 
     }
     return b;
   };
-  // a bus: its input runs through the low-pass to the master, and through the send to the reverb
-  const bus = (ctx: AudioContext): BusNodes => {
-    const input = ctx.createGain(), filter = ctx.createBiquadFilter(), send = ctx.createGain();
-    filter.type = "lowpass"; filter.frequency.value = 20000; filter.Q.value = 0.5;
-    send.gain.value = 0.08;
-    input.connect(filter).connect(master);
+  // Both the room send and any extra wet signal follow the same cutoff as the direct sound.
+  const bus = (ctx: AudioContext, name: Bus): BusNodes => {
+    const input = ctx.createBiquadFilter(), wet = ctx.createBiquadFilter(), send = ctx.createGain();
+    for (const filter of [input, wet]) {
+      filter.frequency.value = cutoff[name];
+      filter.Q.value = 0.5;
+    }
+    send.gain.value = sends[name];
+    input.connect(master);
     input.connect(send).connect(verb);
-    return { input, filter, send };
+    wet.connect(verb);
+    return { input, wet, send };
   };
 
   const start = () => {
@@ -146,7 +155,7 @@ export function createSound({ base, shots, later = {}, beds, volume = 1, level: 
     verb = ctx.createConvolver();
     verb.buffer = impulse(ctx, 2.6);
     verb.connect(master);
-    buses = { ui: bus(ctx), air: bus(ctx), water: bus(ctx) };
+    buses = { ui: bus(ctx, "ui"), air: bus(ctx, "air"), water: bus(ctx, "water") };
     noise = ctx.createBuffer(1, ctx.sampleRate, ctx.sampleRate);
     const nd = noise.getChannelData(0);
     for (let i = 0; i < nd.length; i++) nd[i] = Math.random() * 2 - 1;
@@ -156,7 +165,7 @@ export function createSound({ base, shots, later = {}, beds, volume = 1, level: 
       // fade in to whatever level the page asked for before the first gesture
       b.gain.gain.setTargetAtTime(b.level, ctx.currentTime, 1.2);
       b.gain.connect(buses[b.bus].input);
-      load(`${name}.mp3`).then(({ buf }) => { b.buf = buf; if (!frozen) loop(b, offset(b)); }, () => {});
+      load(`${name}.mp3`).then(({ buf }) => { b.buf = buf; if (!frozen) loop(b); }, () => {});
     }
     loadShots(later);
     if (muted) ctx.suspend();
@@ -183,11 +192,10 @@ export function createSound({ base, shots, later = {}, beds, volume = 1, level: 
     if (wet) {
       const w = ctx.createGain();
       w.gain.value = wet;
-      out.connect(w).connect(verb);
+      out.connect(w).connect(buses[bus].wet);
     }
   };
   let voices = 0;
-  const lastPlayed = new Map<string, number>();
   const VOICES = 32;
   const done = (src: AudioScheduledSourceNode, ...nodes: AudioNode[]) => { voices++; src.onended = () => { voices--; for (const n of nodes) n.disconnect(); }; };
 
@@ -196,12 +204,20 @@ export function createSound({ base, shots, later = {}, beds, volume = 1, level: 
     const set = samples.get(name), ctx = live();
     if (!ctx || !set || voices >= VOICES) return;
     const now = ctx.currentTime;
-    if (gap && now - (lastPlayed.get(name) ?? -1) < gap / 1000) return;
-    lastPlayed.set(name, now);
-    const v = set[(Math.random() * set.length) | 0], src = ctx.createBufferSource(), g = ctx.createGain();
+    if (now - set.at < gap / 1000) return;
+    // Draw uniformly from the other takes, without retrying or shuffling.
+    const n = set.takes.length;
+    let i = 0;
+    if (n > 1) {
+      i = Math.floor(Math.random() * (set.last < 0 ? n : n - 1));
+      if (set.last >= 0 && i >= set.last) i++;
+    }
+    set.last = i;
+    set.at = now;
+    const v = set.takes[i], src = ctx.createBufferSource(), g = ctx.createGain();
     src.buffer = v.buf;
     src.playbackRate.value = rate;
-    g.gain.value = gain;
+    g.gain.value = gain * v.gain;
     route(src.connect(g), x, bus, wet);
     src.start(now + delay, v.start);
     done(src, g);
@@ -427,28 +443,34 @@ export function createSound({ base, shots, later = {}, beds, volume = 1, level: 
   const XF = 4, CURVE = 64;
   const fadeIn = Float32Array.from({ length: CURVE }, (_, i) => Math.sin(((i / (CURVE - 1)) * Math.PI) / 2));
   const fadeOut = fadeIn.slice().reverse();
-  // a random start point that still leaves room for both crossfades (short beds included)
-  const offset = (b: BedState) => {
-    const buf = b.buf!;
-    return rand(0, Math.max(0, Math.min(buf.duration * 0.5, buf.duration - 2 * XF - 1)));
-  };
-  const loop = (b: BedState, from: number, rate = 1) => {
+  // Queue one overlap ahead on the audio clock. A hidden or muted tab suspends that clock, not wall
+  // timers. Even the shortest take leaves at least a second after the previous copy ends to queue another.
+  const loop = (b: BedState, spinUp = false) => {
     const ac = ctx!, buf = b.buf!;
-    const when = ac.currentTime + 0.05, src = ac.createBufferSource(), g = ac.createGain(), len = buf.duration - from;
-    src.buffer = buf;
-    if (rate !== 1) {
-      // spinning back up after a pause
-      src.playbackRate.setValueAtTime(rate, when);
-      src.playbackRate.setTargetAtTime(1, when, 0.15);
-    }
-    g.gain.value = 0;
-    g.gain.setValueCurveAtTime(fadeIn, when, rate !== 1 ? 0.3 : XF);
-    g.gain.setValueCurveAtTime(fadeOut, when + len - XF, XF);
-    src.connect(g).connect(b.gain!);
-    src.start(when, from);
-    b.srcs.add(src);
-    src.onended = () => { b.srcs.delete(src); g.disconnect(); };
-    b.timer = window.setTimeout(() => loop(b, offset(b)), (len - XF) * 1000);
+    const maxOffset = Math.max(0, Math.min(buf.duration * 0.5, buf.duration - 2 * XF - 1));
+    let when = ac.currentTime + 0.05;
+    const queue = (spin: boolean) => {
+      const from = rand(0, maxOffset), len = buf.duration - from;
+      const src = ac.createBufferSource(), g = ac.createGain();
+      src.buffer = buf;
+      if (spin) {
+        src.playbackRate.setValueAtTime(0.35, when);
+        src.playbackRate.setTargetAtTime(1, when, 0.15);
+      }
+      g.gain.value = 0;
+      g.gain.setValueCurveAtTime(fadeIn, when, spin ? 0.3 : XF);
+      src.connect(g).connect(b.gain!);
+      src.start(when, from);
+      when += len - XF;
+      g.gain.setValueCurveAtTime(fadeOut, when, XF);
+      b.srcs.add(src);
+      src.onended = () => {
+        g.disconnect();
+        if (b.srcs.delete(src)) queue(false);
+      };
+    };
+    queue(spinUp);
+    queue(false);
   };
 
   const ramp = (param: AudioParam, value: number, tau: number) => param.setTargetAtTime(value, ctx!.currentTime, tau);
@@ -462,8 +484,16 @@ export function createSound({ base, shots, later = {}, beds, volume = 1, level: 
       if (ctx && !frozen) ramp(b.gain!.gain, level, 0.5);
     },
     // a bus's low-pass cutoff in Hz, and how much of it goes to the reverb
-    filter(bus, hz) { if (ctx) ramp(buses[bus].filter.frequency, hz, 0.08); },
-    send(bus, amount) { if (ctx) ramp(buses[bus].send.gain, amount, 0.1); },
+    filter(bus, hz) {
+      cutoff[bus] = hz;
+      if (!ctx) return;
+      ramp(buses[bus].input.frequency, hz, 0.08);
+      ramp(buses[bus].wet.frequency, hz, 0.08);
+    },
+    send(bus, amount) {
+      sends[bus] = amount;
+      if (ctx) ramp(buses[bus].send.gain, amount, 0.1);
+    },
     // a tape stop: the beds slow down and fade out, then spin back up on unfreeze
     freeze(on) {
       if (on === frozen) return;
@@ -472,14 +502,14 @@ export function createSound({ base, shots, later = {}, beds, volume = 1, level: 
       for (const b of Object.values(bedState)) {
         if (!b.buf) continue;
         if (on) {
-          clearTimeout(b.timer);
           for (const s of b.srcs) {
             s.playbackRate.setTargetAtTime(0.2, ctx.currentTime, 0.25);
             s.stop(ctx.currentTime + 0.9);
           }
+          b.srcs.clear(); // retired copies must not queue successors after a quick unfreeze
           ramp(b.gain!.gain, 0, 0.22);
         } else {
-          loop(b, offset(b), 0.35);
+          loop(b, true);
           ramp(b.gain!.gain, b.level, 0.2);
         }
       }

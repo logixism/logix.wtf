@@ -58,12 +58,15 @@ const sound = createSound({
   storeKey: "aqua-sound",
   volume: 0.55,
   level: 0.5, // where the volume slider starts
+  // Per-take dB trims based on the loudest 400 ms (EBU R128), not just peak amplitude.
+  // Close thunder stays a few dB stronger than the distant rolls.
   shots: {
-    "splash-in": 2, "splash-out": 3, flake: 3, bubbles: 5, "bubble-form": 1, pop: 2, sand: 1, crunch: 3, drip: 4,
+    "splash-in": [-3, 1], "splash-out": [-6, -4, 3], flake: [0, -3, -3], bubbles: 5, "bubble-form": 1,
+    pop: [0, -3], sand: 1, crunch: [0, -3, 1], drip: 4,
     "ui-tick-001": 1, "ui-tick-002": 1, "ui-select-001": 1, "ui-glass-001": 1, "ui-minimize-001": 1,
     "ui-maximize-001": 1, "ui-switch-002": 1, "ui-toggle-001": 1, "ui-toggle-002": 1,
   },
-  later: { "thunder-far": 2, "thunder-near": 2, "thunder-close": 2 },
+  later: { "thunder-far": 2, "thunder-near": [3, -5], "thunder-close": [-4, -9] },
   beds: { "bed-under": "water", "bed-day": "air", "bed-night": "air", "bed-rain": "air", "bed-storm": "air" },
 });
 // the element an event happened on (pointer and mouse events always target elements here)
@@ -543,7 +546,7 @@ const drawWeather = (ctx: CanvasRenderingContext2D, now: number, dt: number, cam
       if (rings.length < 160) rings.push({ x: d.x, t0: now });
       if (Math.random() < 0.08) glass!.ripple(d.x, surfaceAt(d.x) - cam + 8, 0.12);
       if (now > plinkAt) {
-        plinkAt = now + rand(50, 140);
+        plinkAt = now + rand(240, 650);
         sound?.bubble({ x: d.x, f: rand(2200, 5200), gain: 0.03 * R, bus: "air" });
       }
       continue;
@@ -1715,12 +1718,14 @@ window.addEventListener("pointerdown", (e) => {
   }
   if (pullAt(x, e.clientY)) return;
   if (e.clientY + camera() > floorAt(x) - 6) { plantAt(x); return; }
-  if (e.clientY > waterline()) {
+  const depth = e.clientY - waterline();
+  if (depth > 0) {
     dropFood(x, e.clientY, false);
     stat("bubbles");
-    // the click's bubble cloud
-    sound?.play("bubbles", { x, gain: 0.35, rate: rand(0.9, 1.2), bus: "water" });
-    for (let i = 0; i < 3; i++) sound?.bubble({ x, f: rand(500, 1300), gain: 0.08, delay: rand(0.03, 0.3) });
+    // Deeper clouds sound larger. Close to the surface the fastest bubbles reach air at ~160 px/s.
+    const deep = smooth(0, innerHeight * 0.85, depth);
+    sound?.play("bubbles", { x, gain: 0.36, rate: rand(1.1, 1.22) - 0.46 * deep, bus: "water", wet: 0.18 * deep });
+    if (depth < 120) sound?.play("pop", { x, gain: 0.14 * (1 - depth / 120), rate: rand(1.1, 1.3), bus: "air", delay: depth / 160, gap: 120 });
   } else {
     // a pinch of flakes rustles out of the tub
     sound?.grains({ x, n: 7, spread: 0.12, gain: 0.12 });
@@ -1746,10 +1751,13 @@ const drawSprite = (ctx: CanvasRenderingContext2D, img: HTMLImageElement, x: num
   ctx.restore();
 };
 
-// (size ~0.5 for something breaking the surface, ~1 for a fish diving back in)
-const splash = (x: number, y: number, size: number) => {
+// Direction chooses the recording; size sets its weight, even for a small fish diving back in.
+const splash = (x: number, y: number, size: number, entering: boolean) => {
   glass!.ripple(x, y + 6, 0.6 + size * 0.9);
-  sound?.play(size > 0.7 ? "splash-in" : "splash-out", { x, gain: Math.min(0.7, 0.2 + 0.4 * size), rate: rand(0.92, 1.08) * (1.25 - 0.3 * Math.min(1, size)), bus: "air", gap: 40 });
+  const weight = Math.min(1, size);
+  sound?.play(entering ? "splash-in" : "splash-out", { x, gain: 0.16 + 0.46 * weight, rate: rand(0.92, 1.08) * (1.25 - 0.3 * weight), bus: "air", gap: 80 });
+  // A big landing leaves a short, lower wash on the other side of the waterline.
+  if (entering && size > 0.7) sound?.play("bubbles", { x, gain: 0.13 * weight, rate: 0.78, bus: "water", delay: 0.08, gap: 150 });
   const t0 = seaNow();
   for (let i = Math.round(5 + size * 9); i > 0; i--) {
     const vy = -rand(70, 110 + size * 150);
@@ -1809,7 +1817,7 @@ const leapStep = (ctx: CanvasRenderingContext2D, f: Fish, now: number, t: number
   const above = f.y < S;
   // bigger fish, bigger splash
   if (above !== L.above) {
-    splash(f.x, S - cam, (above ? 0.45 : 1) * (f.size / 44));
+    splash(f.x, S - cam, (above ? 0.45 : 1) * (f.size / 44), !above);
     L.above = above;
     if (above) stat("leaps");
   }
@@ -1975,7 +1983,7 @@ const drawVisitors = (ctx: CanvasRenderingContext2D, cam: number, V: number, W: 
     const px = v.x, py = v.y;
     v.x += (tx - v.x) * k;
     v.y += (ty - v.y) * k;
-    if (py < S !== v.y < S) splash(v.x, S - cam, 0.35);
+    if (py < S !== v.y < S) splash(v.x, S - cam, 0.35, v.y >= S);
     v.jelly += ((v.y > S ? 1 : 0) - v.jelly) * Math.min(1, dt * 5);
     const sy = v.y - cam;
     if (v.jelly > 0.02) fishGlow(ctx, v.x, sy, 24 * v.jelly);
@@ -2654,7 +2662,7 @@ if (glass && !reduced) {
       el.style.transform = `translate(${x.toFixed(1)}px, ${y.toFixed(1)}px) scale(${(1 - shrink * (1 - r.width / 64)).toFixed(3)})`;
       if (wasAir && y > waterline()) {
         wasAir = false;
-        if (glass) splash(x, waterline(), 0.5);
+        if (glass) splash(x, waterline(), 0.5, true);
       }
       if ((near && dist < 3 && Math.hypot(vx, vy) < 30) || t > 12) {
         el.remove();
@@ -2799,8 +2807,22 @@ if (glass && !reduced) {
 // Underwater, the odd few bubbles drift up somewhere nearby.
 if (sound) {
   let last = -1, lastNight = -1, lastRain = -1;
-  setInterval(() => {
+  let submerged = waterline() < innerHeight * 0.45, crossedAt = -Infinity;
+  const mix = () => {
     const V = innerHeight, under = smooth(V * 0.8, V * 0.1, waterline()), n = night, R = weather.level;
+    // Leave a band around the listener so small scroll reversals can't keep firing splashes.
+    if (submerged ? under < 0.35 : under > 0.65) {
+      submerged = !submerged;
+      const now = seaNow();
+      if (seaFrozenAt === null && now - crossedAt > 900) {
+        crossedAt = now;
+        if (submerged) sound.play("bubble-form", { bus: "water", gain: 0.17, rate: 0.85 });
+        else {
+          sound.play("splash-out", { bus: "air", gain: 0.23, rate: 0.95 });
+          sound.play("drip", { bus: "air", gain: 0.12, delay: 0.3 });
+        }
+      }
+    }
     if (under > 0.4 && seaFrozenAt === null && Math.random() < 0.03) {
       const x = rand(0, innerWidth);
       for (let i = 0; i < 3; i++) sound.bubble({ x: x + rand(-30, 30), f: rand(450, 1100), gain: 0.035, delay: i * rand(0.05, 0.15), wet: 0.3 });
@@ -2810,12 +2832,16 @@ if (sound) {
     sound.filter("air", 20000 * (600 / 20000) ** under);
     sound.filter("water", 1400 * (20000 / 1400) ** under);
     sound.send("water", 0.1 + 0.3 * under);
-    sound.bed("bed-under", 0.12 + 0.33 * under);
-    sound.bed("bed-day", 0.35 * (1 - n) * (1 - 0.6 * under) * (1 - smooth(0, 0.5, R)));
-    sound.bed("bed-night", 0.4 * n * (1 - 0.6 * under) * (1 - 0.8 * smooth(0, 0.5, R)));
-    sound.bed("bed-rain", 0.45 * smooth(0, 0.45, R) * (1 - 0.5 * under));
-    sound.bed("bed-storm", 0.5 * smooth(0.55, 1, R) * (1 - 0.5 * under));
-  }, 100);
+    // Crossfade in power: no hollow spot at dusk or two full-strength rain beds in a storm.
+    const air = 1 - 0.65 * under, rain = smooth(0, 0.5, R), storm = smooth(0.55, 1, R);
+    sound.bed("bed-under", 0.1 + 0.28 * under);
+    sound.bed("bed-day", 0.35 * air * Math.sqrt((1 - n) * (1 - rain)));
+    sound.bed("bed-night", 0.32 * air * Math.sqrt(n * (1 - 0.96 * rain)));
+    sound.bed("bed-rain", 0.36 * air * Math.sqrt(rain * (1 - 0.85 * storm)));
+    sound.bed("bed-storm", 0.46 * air * Math.sqrt(storm));
+  };
+  mix();
+  setInterval(mix, 100);
 }
 
 // ---------- settings window ----------
@@ -2868,6 +2894,13 @@ if (sound) {
       setSetting(key, input.type === "checkbox" ? Number(input.checked) : Number(input.value));
       sync();
     });
+    // A single detent on release, not a stream of ticks while dragging.
+    w.addEventListener("change", (e) => {
+      const input = targetOf(e);
+      if (input instanceof HTMLInputElement && input.type === "checkbox") {
+        sound?.play(input.checked ? "ui-toggle-001" : "ui-toggle-002", { gain: 0.14 });
+      } else sound?.play("ui-select-001", { gain: 0.18, gap: 80 });
+    });
     w.addEventListener("click", (e) => {
       const act = targetOf(e).closest<HTMLElement>("[data-act]")?.dataset.act;
       if (act === "reset") { resetSettings(); sync(); sound?.play("ui-select-001", { gain: 0.2 }); }
@@ -2879,7 +2912,7 @@ if (sound) {
     return w;
   };
   const toggle = (open = !win?.isConnected) => {
-    if (!open) { win?.remove(); return; }
+    if (!open) { win?.remove(); sound?.play("ui-minimize-001", { gain: 0.15 }); return; }
     win ??= build();
     document.body.append(win);
     win.style.zIndex = String(++z);
@@ -2972,6 +3005,8 @@ if (sound) {
     w.addEventListener("click", (e) => {
       const t = targetOf(e), tab = t.closest<HTMLElement>("[data-tab]")?.dataset.tab;
       if (tab) {
+        if (t.closest("[aria-selected='true']")) return;
+        sound?.play("ui-select-001", { gain: 0.22 });
         for (const b of w.querySelectorAll<HTMLElement>("[data-tab]")) b.setAttribute("aria-selected", String(b.dataset.tab === tab));
         for (const p of w.querySelectorAll<HTMLElement>("[data-page]")) p.hidden = p.dataset.page !== tab;
       } else if (t.closest(".xp-close, [data-act='close']")) toggle(false);
@@ -2981,7 +3016,7 @@ if (sound) {
   };
   const toggle = (open = !win?.isConnected) => {
     clearInterval(timer);
-    if (!open) { win?.remove(); return; }
+    if (!open) { win?.remove(); sound?.play("ui-minimize-001", { gain: 0.15 }); return; }
     win ??= build();
     document.body.append(win);
     win.style.zIndex = String(++z);
