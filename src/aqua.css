@@ -114,9 +114,28 @@ body::after {
 .desk {
   position: relative; z-index: 1; width: min(72rem, 100%); margin-inline: auto;
   /* room below the last window, so at the bottom of the page the sea floor shows (and can be planted) */
-  padding: clamp(1rem, 3vw, 2rem) clamp(1rem, 4vw, 2.5rem) max(4rem, 24vh);
+  padding: clamp(1rem, 3vw, 2rem) clamp(1rem, 4vw, 2.5rem) max(9rem, 24vh);
   display: grid; grid-template-columns: minmax(0, 1fr); gap: clamp(3.5rem, 10vh, 7rem);
 }
+
+/* The music shell rests on the scrolling sand, behind the windows. */
+.clam {
+  position: fixed; z-index: -1; top: 0; left: 0; translate: -50% -100%;
+  width: clamp(81px, 12vw, 108px); padding: 0; border: 0; border-radius: 45%; background: none;
+}
+.clam svg { display: block; width: 100%; overflow: visible; }
+.clam:focus-visible { outline: 2px dotted #fff; outline-offset: 3px; }
+.clam-lid { transform-origin: 18px 22px; transform: scaleY(.53); }
+.clam-pearl { transform-origin: 18px 16px; transform: translateY(5px) scale(.58); filter: drop-shadow(0 0 2px #8cfaff); }
+.clam-note { filter: drop-shadow(0 1px 1px #233579); }
+.clam:is(:hover, :focus-visible) .clam-lid { transform: scaleY(.72); }
+.clam[aria-pressed="true"] .clam-lid { transform: none; }
+.clam[aria-pressed="true"] .clam-pearl { transform: none; filter: drop-shadow(0 0 4px #8fffff); }
+.clam[aria-pressed="true"] .clam-note { fill: white; animation: music-note 2.4s ease-in-out infinite; }
+@media (prefers-reduced-motion: no-preference) {
+  .clam-lid, .clam-pearl { transition: transform .55s var(--spring), filter .5s; }
+}
+@keyframes music-note { 50% { transform: translate(1px, -3px); } }
 
 /* ---------- reveal ---------- */
 /* Translate only: scaling a layer while it animates makes Chrome rasterize text effects at the wrong size. */

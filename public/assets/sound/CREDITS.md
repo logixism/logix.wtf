@@ -1,11 +1,12 @@
 # Sounds
 
-All [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/). Trimmed, faded and level-matched (beds to
+All [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/). The effects and ambience are trimmed, faded and level-matched (beds to
 -23 LUFS, one-shots to -1 dBFS peak) and re-encoded as 96 kbps mp3 (beds stereo, one-shots mono; thunder
 64 kbps mono).
 
 | File | Source |
 | --- | --- |
+| `underwater-theme.mp3` | [Underwater Theme](https://opengameart.org/content/underwater-theme) by [Cleyton Kauffman](https://soundcloud.com/cleytonkauffman), from the supplied `Cleyton RX - Underwater.wav`, encoded in full at 160 kbps stereo |
 | `bed-under.mp3` | [Underwater [Loop] AMB](https://freesound.org/s/366159/) by DCSFX (60–100 s) |
 | `bed-day.mp3` | [2023 Spring Birds (loop)](https://freesound.org/s/683566/) by hargissssound (40–85 s) |
 | `bed-night.mp3` | [Night ambience with crickets](https://freesound.org/s/436528/) by KikeVilaplana (4–44 s) |

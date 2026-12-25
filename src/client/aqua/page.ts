@@ -53,6 +53,7 @@ const saved = ((): SavedState | null => {
 // CC0 recordings (/assets/sound, see CREDITS.md) plus a few synthesized voices, through ./sound:
 // `ui` sounds sit on the glass, `air` ones above the water and `water` ones in the sea. Where the view is
 // sets the mix (see the end of this script): the air muffles as you go under, the sea is muffled from above.
+const clam = document.querySelector<HTMLButtonElement>("[data-clam]")!;
 const sound = createSound({
   base: "/assets/sound/",
   storeKey: "aqua-sound",
@@ -68,6 +69,14 @@ const sound = createSound({
   },
   later: { "thunder-far": 2, "thunder-near": [3, -5], "thunder-close": [-4, -9] },
   beds: { "bed-under": "water", "bed-day": "air", "bed-night": "air", "bed-rain": "air", "bed-storm": "air" },
+  music: {
+    file: "underwater-theme.mp3",
+    gain: 0.16,
+    onError() {
+      clam.setAttribute("aria-pressed", "false");
+      clam.title = "Music couldn't play. Click to retry.";
+    },
+  },
 });
 // the element an event happened on (pointer and mouse events always target elements here)
 const targetOf = (e: Event) => e.target as Element;
@@ -2799,6 +2808,29 @@ if (glass && !reduced) {
       if (e.key.toLowerCase() === "m" && !e.repeat && !e.metaKey && !e.ctrlKey && !e.altKey) toggle();
     });
   }
+}
+
+// The clam belongs to the sand, not the desktop windows. A real button keeps it keyboard accessible
+// and excludes it from feeding and planting. Its playhead is independent of the sea clock.
+if (sound) {
+  const place = () => {
+    const x = Math.round(innerWidth * 0.81);
+    clam.style.transform = `translate(${x}px, ${Math.round(floorAt(x) - camera() + 8)}px)`;
+  };
+  place();
+  clam.hidden = false;
+  for (const type of ["scroll", "resize"]) window.addEventListener(type, place, { passive: true });
+  clam.addEventListener("focus", () => {
+    if (clam.matches(":focus-visible") && clam.getBoundingClientRect().bottom > innerHeight) {
+      window.scrollTo({ top: document.documentElement.scrollHeight, behavior: "instant" });
+    }
+  });
+  clam.addEventListener("click", () => {
+    const on = clam.getAttribute("aria-pressed") !== "true";
+    clam.setAttribute("aria-pressed", String(on));
+    clam.title = `${on ? "Pause" : "Play"} Underwater Theme — Cleyton Kauffman`;
+    sound.setMusic(on);
+  });
 }
 
 // The mix follows the view: how far it has gone under the water (0 with the sky in view, 1 once the

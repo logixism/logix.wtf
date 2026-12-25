@@ -16,6 +16,7 @@
 //   shots: { name: count or per-take dB trims } -> `${name}.mp3`, or `${name}-1.mp3`..`${name}-n.mp3`
 //   later: { name: variants }  -> the same, loaded after the first gesture
 //   beds:  { name: bus }       -> looping `${name}.mp3`, silent until given a level with bed()
+//   music: a long track, streamed on demand through the master rather than decoded into a bed
 //
 // `volume` scales everything, and the listener's own level (setLevel, 0..1; `level` until they pick one)
 // scales that again. Returns null without Web Audio. The mute choice and level persist in localStorage under
@@ -46,6 +47,7 @@ export type Sound = {
   filter(bus: Bus, hz: number): void;
   send(bus: Bus, amount: number): void;
   freeze(on: boolean): void;
+  setMusic(on: boolean): void;
   readonly muted: boolean;
   setMuted(muted: boolean): void;
   readonly level: number;
@@ -57,6 +59,7 @@ export type SoundOptions = {
   shots: Shots;
   later?: Shots;
   beds: Record<string, Bus>;
+  music: { file: string; gain: number; onError(): void };
   volume?: number;
   level?: number;
   storeKey?: string;
@@ -72,7 +75,7 @@ interface BedState {
   srcs: Set<AudioBufferSourceNode>;
 }
 
-export function createSound({ base, shots, later = {}, beds, volume = 1, level: startLevel = 1, storeKey = "sound" }: SoundOptions): Sound | null {
+export function createSound({ base, shots, later = {}, beds, music, volume = 1, level: startLevel = 1, storeKey = "sound" }: SoundOptions): Sound | null {
   const AC = window.AudioContext || (window as Window & { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
   if (!AC || !window.OfflineAudioContext) return null;
 
@@ -174,8 +177,8 @@ export function createSound({ base, shots, later = {}, beds, volume = 1, level: 
   for (const type of ["pointerdown", "touchend", "keydown"]) addEventListener(type, start, { capture: true, passive: true });
   document.addEventListener("visibilitychange", () => {
     if (!ctx || muted) return;
-    if (document.hidden) ctx.suspend();
-    else ctx.resume();
+    if (document.hidden) suspend();
+    else resume();
   });
 
   // (x in screen px) pans across the stereo field; `wet` adds extra reverb on top of the bus's send
@@ -474,6 +477,43 @@ export function createSound({ base, shots, later = {}, beds, volume = 1, level: 
   };
 
   const ramp = (param: AudioParam, value: number, tau: number) => param.setTargetAtTime(value, ctx!.currentTime, tau);
+
+  // The media element owns buffering, looping and the playhead. Suspending Web Audio alone doesn't
+  // stop that clock, so also pause the element while muted or away.
+  let track: HTMLAudioElement | undefined, musicGain: GainNode, musicOn = false, pauseTimer = 0;
+  const musicFailed = () => {
+    if (!musicOn) return;
+    musicOn = false;
+    music.onError();
+  };
+  const playMusic = () => {
+    const ac = ctx!;
+    if (!track) {
+      track = new Audio();
+      track.loop = true;
+      track.preload = "none";
+      track.src = base + music.file;
+      track.onerror = musicFailed;
+      musicGain = ac.createGain();
+      musicGain.gain.value = 0;
+      ac.createMediaElementSource(track).connect(musicGain).connect(master);
+    } else if (track.error) track.load();
+    // Start the fade when the first frames are buffered, not when the network request begins.
+    track.play().then(() => {
+      if (musicOn) ramp(musicGain.gain, music.gain, 0.16);
+    }, (error) => {
+      if (error.name !== "AbortError") musicFailed();
+    });
+  };
+  const suspend = () => {
+    track?.pause();
+    ctx!.suspend();
+  };
+  const resume = () => {
+    ctx!.resume();
+    if (musicOn) playMusic();
+  };
+
   return {
     play, bubble, grains, swish, chime, pad, drone, horn, squawk,
     // a bed's level, 0..1 (eased)
@@ -514,6 +554,17 @@ export function createSound({ base, shots, later = {}, beds, volume = 1, level: 
         }
       }
     },
+    setMusic(on) {
+      clearTimeout(pauseTimer);
+      musicOn = on;
+      if (on) {
+        start();
+        if (!muted && !document.hidden) playMusic();
+      } else if (track) {
+        ramp(musicGain.gain, 0, 0.1);
+        pauseTimer = window.setTimeout(() => track?.pause(), 600);
+      }
+    },
     get muted() { return muted; },
     get level() { return level; },
     setLevel(l) {
@@ -529,9 +580,9 @@ export function createSound({ base, shots, later = {}, beds, volume = 1, level: 
       if (m) {
         // after a beat, so the click that muted it is still heard
         master.gain.setTargetAtTime(0, ac.currentTime + 0.12, 0.04);
-        setTimeout(() => muted && ac.suspend(), 400);
+        setTimeout(() => muted && suspend(), 400);
       } else {
-        ac.resume();
+        if (!document.hidden) resume();
         master.gain.cancelScheduledValues(ac.currentTime);
         ramp(master.gain, gainFor(), 0.05);
       }

@@ -14,6 +14,8 @@ A Frutiger Aero / Windows XP aquarium: a WebGL pixel-art scene (sky, hills, sea)
 
 Sound starts on the first click, tap or keypress. The speaker button or **M** toggles mute; hover the speaker to adjust volume. Both choices persist in this browser. Scroll through the waterline to hear the air and underwater mix change. Shallow bubble clicks pop at the surface; deeper ones play lower. **Pause the sea** winds down the ambience without muting the controls.
 
+Click the pearl in the clam on the right of the seabed to play **Underwater Theme** by Cleyton Kauffman. Click again to fade out and pause; reopening resumes the loop. Music starts off on every visit. It follows master volume, mute and tab visibility, independently of **Pause the sea**. The browser streams the stereo MP3 on first play through a media element, not the effects decoder.
+
 To tune the mix, `page.ts` lists each sample family as a take count or an array of dB trims in file order. The trims use the loudest 400 ms of each recording (EBU R128 momentary loudness). `sound.ts` avoids immediate repeats and schedules overlapping ambience on the audio clock so loops don't pile up in muted or hidden tabs.
 
 The CSP allows no inline style attributes, so per-element values live in the stylesheet or are set from script.
