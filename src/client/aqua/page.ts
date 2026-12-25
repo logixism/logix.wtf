@@ -54,6 +54,12 @@ const saved = ((): SavedState | null => {
 // `ui` sounds sit on the glass, `air` ones above the water and `water` ones in the sea. Where the view is
 // sets the mix (see the end of this script): the air muffles as you go under, the sea is muffled from above.
 const clam = document.querySelector<HTMLButtonElement>("[data-clam]")!;
+let musicOn = false;
+const showMusic = (on: boolean) => {
+  musicOn = on;
+  clam.setAttribute("aria-pressed", String(on));
+  clam.title = `${on ? "Pause" : "Play"} Underwater Theme — Cleyton Kauffman`;
+};
 const sound = createSound({
   base: "/assets/sound/",
   storeKey: "aqua-sound",
@@ -67,13 +73,13 @@ const sound = createSound({
     "ui-tick-001": 1, "ui-tick-002": 1, "ui-select-001": 1, "ui-glass-001": 1, "ui-minimize-001": 1,
     "ui-maximize-001": 1, "ui-switch-002": 1, "ui-toggle-001": 1, "ui-toggle-002": 1,
   },
-  later: { "thunder-far": 2, "thunder-near": [3, -5], "thunder-close": [-4, -9] },
+  later: { "bed-storm": { "thunder-far": 2, "thunder-near": [3, -5], "thunder-close": [-4, -9] } },
   beds: { "bed-under": "water", "bed-day": "air", "bed-night": "air", "bed-rain": "air", "bed-storm": "air" },
   music: {
     file: "underwater-theme.mp3",
-    gain: 0.16,
+    gain: 0.24,
     onError() {
-      clam.setAttribute("aria-pressed", "false");
+      showMusic(false);
       clam.title = "Music couldn't play. Click to retry.";
     },
   },
@@ -178,8 +184,12 @@ document.querySelector<HTMLButtonElement>(".counter .ok")!.addEventListener("cli
 const io = new IntersectionObserver((entries) => {
   for (const e of entries) {
     if (!e.isIntersecting) continue;
-    e.target.classList.add("in");
     io.unobserve(e.target);
+    if (e.target === clam) {
+      sound?.prepareMusic();
+      continue;
+    }
+    e.target.classList.add("in");
     if (e.target.classList.contains("w-counter")) showCount({ stagger: 90 });
   }
 }, { threshold: 0.15 });
@@ -1629,7 +1639,7 @@ const DRAWN: Record<string, { img: string; hx: number; hy: number; tilt?: [numbe
   wish: { img: "wish", hx: 29, hy: 5 },
 };
 // (what gets the hand in aqua.css)
-const LINKISH = "a, button, .counter .ok, .vol-pop input, .cheat input, .cheat select";
+const LINKISH = "a, button, .counter .ok, .vol input, .cheat input, .cheat select";
 const sceneCursor = (x: number, y: number) =>
   meteorNear(x, y) >= 0 ? "wish"
   : boatHit(x, y) || gullAt(x, y) >= 0 || plantUnder(x, y) ? "link"
@@ -2125,6 +2135,82 @@ const drawGuest = (ctx: CanvasRenderingContext2D, layer: "back" | "front", now: 
   }
 };
 
+// The clam is drawn with the fish, so it gets the same pixels, bloom and colour quantisation.
+// Its hinge sits just above the sand. The fan opens behind the pearl, the lower lip stays put.
+const fan = new Path2D("M-25 1Q-36-12-24-17Q-23-29-11-27Q0-39 11-27Q23-29 24-17Q36-12 25 1Z");
+const ribs = new Path2D("M-24-17Q-14-14-8 0L-16 0ZM-11-27Q-3-20-2 0L-8-8ZM11-27Q3-20 2 0L8-8ZM24-17Q14-14 8 0L16 0Z");
+const lip = new Path2D("M-30-15Q-22-10-16-13Q-9-8 0-11Q9-8 16-13Q22-10 30-15Q23 3 0 2Q-23 3-30-15Z");
+let clamX = 0, clamY = 0, lift = 0;
+const drawClam = (ctx: CanvasRenderingContext2D, cam: number, V: number, t: number, dt: number) => {
+  if (!sound) return;
+  const y = clamY - cam;
+  if (y > V + 58) return;
+  const target = musicOn ? 1 : 0;
+  lift += (target - lift) * (reduced || !dt ? 1 : Math.min(1, dt * 16));
+  ctx.save();
+  ctx.translate(clamX, y);
+  ctx.fillStyle = "rgba(10,36,78,.4)";
+  ctx.beginPath();
+  ctx.ellipse(0, 0, 32, 5, 0, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.lineWidth = 3;
+  ctx.lineJoin = "round";
+  ctx.strokeStyle = "#532f49";
+  ctx.save();
+  ctx.translate(0, -13);
+  ctx.scale(1, 0.48 + 0.52 * lift);
+  ctx.fillStyle = "#ffb376";
+  ctx.fill(fan);
+  ctx.stroke(fan);
+  ctx.fillStyle = "#d36654";
+  ctx.fill(ribs);
+  ctx.fillStyle = "#fff1bd";
+  ctx.fillRect(-4, -30, 8, 5);
+  ctx.fillRect(-21, -22, 6, 4);
+  ctx.restore();
+  ctx.fillStyle = "#653856";
+  ctx.beginPath();
+  ctx.ellipse(0, -13, 27, 5 + 6 * lift, 0, 0, Math.PI * 2);
+  ctx.fill();
+  const pearl = -15 - 9 * lift, radius = 6 + 4 * lift;
+  ctx.fillStyle = "rgba(97,250,255,.18)";
+  ctx.beginPath();
+  ctx.arc(0, pearl, radius * (1.6 + night * 0.5), 0, Math.PI * 2);
+  ctx.fill();
+  ctx.fillStyle = "#5dd6ef";
+  ctx.beginPath();
+  ctx.arc(0, pearl, radius, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.fillStyle = "#edffff";
+  ctx.beginPath();
+  ctx.arc(-1, pearl - 2, radius * 0.73, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.fillStyle = "#ed835d";
+  ctx.fill(lip);
+  ctx.stroke(lip);
+  ctx.fillStyle = "#ffdf9d";
+  ctx.fillRect(-21, -11, 8, 4);
+  ctx.fillRect(-10, -9, 20, 4);
+  ctx.fillRect(13, -11, 8, 4);
+  // A glint while resting; a few little bubbles drift off the open shell.
+  if (musicOn && !reduced) {
+    ctx.strokeStyle = "#c3faff";
+    ctx.lineWidth = 2;
+    for (let i = 0; i < 3; i++) {
+      const a = (t * 0.44 + i / 3) % 1;
+      ctx.globalAlpha = (1 - a) * lift;
+      ctx.beginPath();
+      ctx.arc(20 + Math.sin(8 * a) * 5, -22 - 55 * a, 3 + i, 0, Math.PI * 2);
+      ctx.stroke();
+    }
+  } else if (!reduced) {
+    ctx.globalAlpha = Math.max(0, Math.cos(t * 2)) ** 8;
+    ctx.fillRect(-11, -21, 13, 3);
+    ctx.fillRect(-6, -26, 3, 13);
+  }
+  ctx.restore();
+};
+
 // ---------- crab ----------
 // A crab lives on the sea floor. It scuttles sideways in short bursts (legs stepping, a little bob) and stops
 // to look about; food that reaches the sand draws it over to snap it up; and when the pointer comes near it
@@ -2356,6 +2442,7 @@ const drawFish = (ctx: CanvasRenderingContext2D, matte: () => CanvasRenderingCon
   // (the crab before the plants, so it can hide behind them)
   drawCrab(ctx, now, dt, cam, W);
   for (const p of plants) drawPlant(ctx, p, t, now, cam);
+  drawClam(ctx, cam, V, t, dt);
   // pulled-up plants rising away from the sand
   for (let i = pulled.length - 1; i >= 0; i--) {
     const u = pulled[i], a = (now - u.t0) / PULL_MS;
@@ -2770,8 +2857,7 @@ if (glass && !reduced) {
   if (saved?.paused) setFrozen(true, true);
 }
 
-// The media player's speaker button (or M) turns the sound on and off, and hovering it slides out a volume
-// slider; both are remembered. Moving the slider while muted turns the sound back on.
+// The speaker (or M) and volume slider control the whole mix. Raising the slider also unmutes.
 {
   const btn = document.querySelector<HTMLButtonElement>("[data-sound]")!, slider = document.querySelector<HTMLInputElement>("[data-volume]")!;
   if (!sound) btn.closest<HTMLElement>(".vol")!.hidden = true;
@@ -2785,13 +2871,14 @@ if (glass && !reduced) {
       slider.style.setProperty("--v", `${slider.value}%`);
       slider.setAttribute("aria-valuetext", `${slider.value}%`);
     };
-    slider.addEventListener("input", () => {
-      sound.setLevel(Number(slider.value) / 100);
-      if (sound.muted && Number(slider.value) > 0) sound.setMuted(false);
+    const adjust = () => {
+      const level = slider.valueAsNumber / 100;
+      sound.setLevel(level);
+      if (sound.muted && level > 0) sound.setMuted(false);
       show();
-    });
-    // let go: a drip at the new level
-    slider.addEventListener("change", () => sound.play("drip", { gain: 0.3 }));
+    };
+    slider.addEventListener("input", adjust);
+    slider.addEventListener("change", adjust);
     const toggle = () => {
       if (sound.muted) {
         sound.setMuted(false);
@@ -2814,11 +2901,19 @@ if (glass && !reduced) {
 // and excludes it from feeding and planting. Its playhead is independent of the sea clock.
 if (sound) {
   const place = () => {
-    const x = Math.round(innerWidth * 0.81);
-    clam.style.transform = `translate(${x}px, ${Math.round(floorAt(x) - camera() + 8)}px)`;
+    clamX = Math.round(innerWidth * 0.81);
+    clamY = floorAt(clamX) + 3;
+    clam.style.transform = `translate(${clamX}px, ${Math.round(clamY - camera() + 5)}px)`;
   };
+  if (!glass) {
+    const icon = document.createElement("span");
+    icon.className = "tbtn icon";
+    icon.textContent = "music_note";
+    clam.append(icon);
+  }
   place();
   clam.hidden = false;
+  io.observe(clam);
   for (const type of ["scroll", "resize"]) window.addEventListener(type, place, { passive: true });
   clam.addEventListener("focus", () => {
     if (clam.matches(":focus-visible") && clam.getBoundingClientRect().bottom > innerHeight) {
@@ -2826,10 +2921,8 @@ if (sound) {
     }
   });
   clam.addEventListener("click", () => {
-    const on = clam.getAttribute("aria-pressed") !== "true";
-    clam.setAttribute("aria-pressed", String(on));
-    clam.title = `${on ? "Pause" : "Play"} Underwater Theme — Cleyton Kauffman`;
-    sound.setMusic(on);
+    showMusic(!musicOn);
+    sound.setMusic(musicOn);
   });
 }
 

@@ -54,7 +54,7 @@ html {
   cursor: url("/assets/cursor/arrow.png") 8 4, default;
   cursor: image-set(url("/assets/cursor/arrow.png") 1x, url("/assets/cursor/arrow@2x.png") 2x) 8 4, default;
 }
-a, button, .counter .ok, .vol-pop input, .cheat input, .cheat select {
+a, button, .counter .ok, .vol input, .cheat input, .cheat select {
   cursor: url("/assets/cursor/link.png") 11 1, pointer;
   cursor: image-set(url("/assets/cursor/link.png") 1x, url("/assets/cursor/link@2x.png") 2x) 11 1, pointer;
 }
@@ -118,24 +118,12 @@ body::after {
   display: grid; grid-template-columns: minmax(0, 1fr); gap: clamp(3.5rem, 10vh, 7rem);
 }
 
-/* The music shell rests on the scrolling sand, behind the windows. */
+/* The shell itself is in the aquarium sprite pass. Keep a generous keyboard and touch target. */
 .clam {
   position: fixed; z-index: -1; top: 0; left: 0; translate: -50% -100%;
-  width: clamp(81px, 12vw, 108px); padding: 0; border: 0; border-radius: 45%; background: none;
+  width: 72px; height: 58px; padding: 0; border: 0; border-radius: 48%; background: none;
 }
-.clam svg { display: block; width: 100%; overflow: visible; }
-.clam:focus-visible { outline: 2px dotted #fff; outline-offset: 3px; }
-.clam-lid { transform-origin: 18px 22px; transform: scaleY(.53); }
-.clam-pearl { transform-origin: 18px 16px; transform: translateY(5px) scale(.58); filter: drop-shadow(0 0 2px #8cfaff); }
-.clam-note { filter: drop-shadow(0 1px 1px #233579); }
-.clam:is(:hover, :focus-visible) .clam-lid { transform: scaleY(.72); }
-.clam[aria-pressed="true"] .clam-lid { transform: none; }
-.clam[aria-pressed="true"] .clam-pearl { transform: none; filter: drop-shadow(0 0 4px #8fffff); }
-.clam[aria-pressed="true"] .clam-note { fill: white; animation: music-note 2.4s ease-in-out infinite; }
-@media (prefers-reduced-motion: no-preference) {
-  .clam-lid, .clam-pearl { transition: transform .55s var(--spring), filter .5s; }
-}
-@keyframes music-note { 50% { transform: translate(1px, -3px); } }
+.clam:focus-visible { outline: 2px dotted #fff; outline-offset: 2px; }
 
 /* ---------- reveal ---------- */
 /* Translate only: scaling a layer while it animates makes Chrome rasterize text effects at the wrong size. */
@@ -253,7 +241,7 @@ body::after {
   box-shadow: inset 0 1px 0 #fff, 0 0 0 1px rgb(100 150 210 / .3), 0 16px 36px rgb(0 30 90 / .4);
 }
 .wmp [hidden] { display: none !important; }
-.transport { flex: none; display: flex; align-items: center; gap: 7px; }
+.transport { flex: none; max-width: 100%; display: flex; align-items: center; gap: 7px; }
 .tbtn {
   position: relative; width: 36px; aspect-ratio: 1; border-radius: 50%; display: grid; place-items: center; font-size: 21px; color: #3c5678;
   background: linear-gradient(#fff, #dbe3ed 50%, #c4cfdd 51%, #edf2f8);
@@ -275,44 +263,33 @@ button.tbtn:hover { scale: 1.06; color: #0a46b8; }
 button.tbtn:active { scale: .94; }
 button.tbtn:focus-visible { outline: 2px dotted #0a46b8; outline-offset: 3px; }
 button.tbtn[aria-pressed="false"] { color: #98a6b8; }
-/* The volume slider slides out from behind the speaker button, over the LCD's edge, while it's hovered
-   (or reached by keyboard). It stays inside the player: the player's #dither filter clips to its box. */
-/* (above the LCD's full-size link, z-index 1) */
-.vol { position: relative; z-index: 2; display: grid; }
-.vol button.tbtn { z-index: 2; }
-.vol-pop {
-  position: absolute; z-index: 1; left: calc(100% - 18px); top: 50%; translate: 0 -50%;
-  display: flex; align-items: center; height: 28px; padding: 0 12px 0 26px; border-radius: 999px;
-  background: linear-gradient(#fff, #e6edf6 50%, #d3dde9 51%, #eef3f9);
-  box-shadow: inset 0 1px 0 #fff, 0 0 0 1px rgb(60 90 130 / .35), 0 4px 10px rgb(0 30 80 / .2);
-  transform-origin: left center; opacity: 0; scale: .4 1; pointer-events: none;
-  transition: opacity .15s, scale .35s var(--spring);
-}
-@media (hover: hover) { .vol:hover .vol-pop { opacity: 1; scale: 1; pointer-events: auto; } }
-.vol:has(:focus-visible) .vol-pop { opacity: 1; scale: 1; pointer-events: auto; }
+/* Keep the slider visible and stationary throughout a drag, including on touch screens. */
+.vol { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.vol button { flex: none; }
 /* --v (script) is the level as a percentage: the gel fills the track up to the thumb */
 /* (the settings window's sliders, .cheat, are the same gel) */
-.vol-pop input, .cheat input[type="range"] { -webkit-appearance: none; appearance: none; width: 88px; height: 18px; margin: 0; background: none; --fill: linear-gradient(#a4e6ff, #2b90ff 55%, #1774e6); }
-.vol:has([aria-pressed="false"]) .vol-pop input { --fill: linear-gradient(#e2e8ef, #aab6c4); }
-:is(.vol-pop input, .cheat input[type="range"])::-webkit-slider-runnable-track {
+.vol input, .cheat input[type="range"] { -webkit-appearance: none; appearance: none; width: 88px; height: 18px; margin: 0; background: none; --fill: linear-gradient(#a4e6ff, #2b90ff 55%, #1774e6); }
+.vol input { min-width: 0; height: 36px; touch-action: pan-y; }
+.vol:has([aria-pressed="false"]) input { --fill: linear-gradient(#e2e8ef, #aab6c4); }
+:is(.vol input, .cheat input[type="range"])::-webkit-slider-runnable-track {
   height: 6px; border-radius: 3px; box-shadow: inset 0 1px 2px rgb(0 30 80 / .35);
   background: var(--fill) 0 0 / var(--v, 100%) 100% no-repeat, linear-gradient(#b9c6d6, #e3eaf2);
 }
-:is(.vol-pop input, .cheat input[type="range"])::-moz-range-track {
+:is(.vol input, .cheat input[type="range"])::-moz-range-track {
   height: 6px; border-radius: 3px; box-shadow: inset 0 1px 2px rgb(0 30 80 / .35);
   background: var(--fill) 0 0 / var(--v, 100%) 100% no-repeat, linear-gradient(#b9c6d6, #e3eaf2);
 }
-:is(.vol-pop input, .cheat input[type="range"])::-webkit-slider-thumb {
+:is(.vol input, .cheat input[type="range"])::-webkit-slider-thumb {
   -webkit-appearance: none; width: 15px; height: 15px; margin-top: -4.5px; border-radius: 50%;
   background: radial-gradient(circle at 50% 28%, #fff 0 18%, #9edbff 45%, #0a6fe0);
   box-shadow: 0 0 0 1px rgb(10 50 130 / .55), 0 1px 3px rgb(0 30 80 / .4);
 }
-:is(.vol-pop input, .cheat input[type="range"])::-moz-range-thumb {
+:is(.vol input, .cheat input[type="range"])::-moz-range-thumb {
   width: 15px; height: 15px; border: 0; border-radius: 50%;
   background: radial-gradient(circle at 50% 28%, #fff 0 18%, #9edbff 45%, #0a6fe0);
   box-shadow: 0 0 0 1px rgb(10 50 130 / .55), 0 1px 3px rgb(0 30 80 / .4);
 }
-:is(.vol-pop input, .cheat input):focus-visible { outline: 2px dotted #0a46b8; outline-offset: 2px; border-radius: 4px; }
+:is(.vol input, .cheat input):focus-visible { outline: 2px dotted #0a46b8; outline-offset: 2px; border-radius: 4px; }
 /* The settings window (script: the Konami code or ?cheats) and your Properties: XP windows fixed in the
    middle of the view, solid rather than resting translucent, their bodies scrolling. Settings: rows of label,
    control and value. */
@@ -693,7 +670,7 @@ html.screensaver .you-tag { opacity: 0; }
   .desktop { grid-template-columns: minmax(0, 1fr); gap: 2rem; }
   .desktop > *, .desktop .xp { grid-column: 1; margin-top: 0; }
 }
-@media (max-width: 30rem) {
+@media (max-width: 36rem) {
   .wmp { flex-wrap: wrap; justify-content: center; gap: 12px; }
   .lcd { order: -1; flex-basis: 100%; }
   .lcd-art { width: 56px; }

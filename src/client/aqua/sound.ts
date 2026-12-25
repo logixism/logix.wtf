@@ -10,11 +10,11 @@
 //
 // Browsers only allow audio after a user gesture, so the AudioContext is created on the first click, tap or
 // key press. The one-shots are fetched and decoded before that, on an OfflineAudioContext (which needs no
-// gesture), so the very first click already makes a sound. Beds, and the one-shots in `later` (rare, heavy
-// sounds no one needs right away), load after that first gesture.
+// gesture), so the very first click already makes a sound. Each bed and its associated one-shots only
+// load when that part of the scene is audible, leaving connections available for streamed music.
 //
 //   shots: { name: count or per-take dB trims } -> `${name}.mp3`, or `${name}-1.mp3`..`${name}-n.mp3`
-//   later: { name: variants }  -> the same, loaded after the first gesture
+//   later: { bed name: shots } -> one-shots to load alongside that bed
 //   beds:  { name: bus }       -> looping `${name}.mp3`, silent until given a level with bed()
 //   music: a long track, streamed on demand through the master rather than decoded into a bed
 //
@@ -47,6 +47,7 @@ export type Sound = {
   filter(bus: Bus, hz: number): void;
   send(bus: Bus, amount: number): void;
   freeze(on: boolean): void;
+  prepareMusic(): void;
   setMusic(on: boolean): void;
   readonly muted: boolean;
   setMuted(muted: boolean): void;
@@ -57,7 +58,7 @@ type Shots = Record<string, number | number[]>;
 export type SoundOptions = {
   base: string;
   shots: Shots;
-  later?: Shots;
+  later?: Record<string, Shots>;
   beds: Record<string, Bus>;
   music: { file: string; gain: number; onError(): void };
   volume?: number;
@@ -102,6 +103,7 @@ export function createSound({ base, shots, later = {}, beds, music, volume = 1, 
   else addEventListener("load", () => loadShots(shots), { once: true });
 
   let ctx: AudioContext | null = null, master: GainNode, verb: ConvolverNode, noise: AudioBuffer;
+  let effects: DynamicsCompressorNode;
   let buses: Record<Bus, BusNodes>;
   // The view can settle before the first gesture; keep its mix even without a context.
   const cutoff = { ui: 20000, air: 20000, water: 20000 };
@@ -137,7 +139,7 @@ export function createSound({ base, shots, later = {}, beds, music, volume = 1, 
       filter.Q.value = 0.5;
     }
     send.gain.value = sends[name];
-    input.connect(master);
+    input.connect(effects);
     input.connect(send).connect(verb);
     wet.connect(verb);
     return { input, wet, send };
@@ -151,26 +153,19 @@ export function createSound({ base, shots, later = {}, beds, music, volume = 1, 
     ctx = new AC({ latencyHint: "interactive" });
     master = ctx.createGain();
     master.gain.value = muted ? 0 : gainFor();
-    // gentle glue and a ceiling, so a flurry of splashes never clips
-    const comp = ctx.createDynamicsCompressor();
-    comp.threshold.value = -16; comp.knee.value = 12; comp.ratio.value = 4; comp.attack.value = 0.004; comp.release.value = 0.25;
-    master.connect(comp).connect(ctx.destination);
+    // Compress the aquarium, not the user's volume changes. Both the effects and the music go
+    // through the same final fader, with nothing between it and the speakers.
+    effects = ctx.createDynamicsCompressor();
+    effects.threshold.value = -16; effects.knee.value = 12; effects.ratio.value = 4; effects.attack.value = 0.004; effects.release.value = 0.25;
+    effects.connect(master).connect(ctx.destination);
     verb = ctx.createConvolver();
     verb.buffer = impulse(ctx, 2.6);
-    verb.connect(master);
+    verb.connect(effects);
     buses = { ui: bus(ctx, "ui"), air: bus(ctx, "air"), water: bus(ctx, "water") };
     noise = ctx.createBuffer(1, ctx.sampleRate, ctx.sampleRate);
     const nd = noise.getChannelData(0);
     for (let i = 0; i < nd.length; i++) nd[i] = Math.random() * 2 - 1;
-    for (const [name, b] of Object.entries(bedState)) {
-      b.gain = ctx.createGain();
-      b.gain.gain.value = 0;
-      // fade in to whatever level the page asked for before the first gesture
-      b.gain.gain.setTargetAtTime(b.level, ctx.currentTime, 1.2);
-      b.gain.connect(buses[b.bus].input);
-      load(`${name}.mp3`).then(({ buf }) => { b.buf = buf; if (!frozen) loop(b); }, () => {});
-    }
-    loadShots(later);
+    for (const [name, b] of Object.entries(bedState)) mixBed(name, b, 1.2);
     if (muted) ctx.suspend();
   };
   // pointerdown is a user activation for mice, touchend for touch; keydown for keyboards
@@ -478,30 +473,50 @@ export function createSound({ base, shots, later = {}, beds, music, volume = 1, 
 
   const ramp = (param: AudioParam, value: number, tau: number) => param.setTargetAtTime(value, ctx!.currentTime, tau);
 
+  const mixBed = (name: string, b: BedState, fade: number) => {
+    if (!ctx || frozen) return;
+    if (!b.gain) {
+      if (!b.level || muted || document.hidden) return;
+      b.gain = ctx.createGain();
+      b.gain.gain.value = 0;
+      b.gain.connect(buses[b.bus].input);
+      load(`${name}.mp3`).then(({ buf }) => {
+        b.buf = buf;
+        if (!frozen) loop(b);
+      }, () => {});
+      if (later[name]) loadShots(later[name]);
+    }
+    ramp(b.gain.gain, b.level, fade);
+  };
+
   // The media element owns buffering, looping and the playhead. Suspending Web Audio alone doesn't
   // stop that clock, so also pause the element while muted or away.
-  let track: HTMLAudioElement | undefined, musicGain: GainNode, musicOn = false, pauseTimer = 0;
+  let track: HTMLAudioElement | undefined, musicGain: GainNode | undefined, musicOn = false, pauseTimer = 0;
   const musicFailed = () => {
     if (!musicOn) return;
     musicOn = false;
     music.onError();
   };
+  const prepareMusic = () => {
+    if (track || muted || document.hidden) return;
+    track = new Audio();
+    track.loop = true;
+    track.preload = "metadata";
+    track.onerror = musicFailed;
+    track.src = base + music.file;
+  };
   const playMusic = () => {
-    const ac = ctx!;
-    if (!track) {
-      track = new Audio();
-      track.loop = true;
-      track.preload = "none";
-      track.src = base + music.file;
-      track.onerror = musicFailed;
-      musicGain = ac.createGain();
-      musicGain.gain.value = 0;
-      ac.createMediaElementSource(track).connect(musicGain).connect(master);
-    } else if (track.error) track.load();
-    // Start the fade when the first frames are buffered, not when the network request begins.
-    track.play().then(() => {
-      if (musicOn) ramp(musicGain.gain, music.gain, 0.16);
-    }, (error) => {
+    prepareMusic();
+    if (!track) return;
+    if (!musicGain) {
+      musicGain = ctx!.createGain();
+      musicGain.gain.value = music.gain;
+      ctx!.createMediaElementSource(track).connect(musicGain).connect(master);
+    } else {
+      ramp(musicGain.gain, music.gain, 0.012);
+    }
+    if (track.error) track.load();
+    track.play().catch((error) => {
       if (error.name !== "AbortError") musicFailed();
     });
   };
@@ -512,6 +527,15 @@ export function createSound({ base, shots, later = {}, beds, music, volume = 1, 
   const resume = () => {
     ctx!.resume();
     if (musicOn) playMusic();
+    for (const [name, b] of Object.entries(bedState)) if (!b.gain) mixBed(name, b, 0.5);
+  };
+
+  // Replace any pending fade on every drag and reach exactly zero at the bottom of the range.
+  const setOutput = (gain: number) => {
+    const now = ctx!.currentTime, param = master.gain, from = param.value;
+    param.cancelScheduledValues(now);
+    param.setValueAtTime(from, now);
+    param.linearRampToValueAtTime(gain, now + 0.012);
   };
 
   return {
@@ -521,7 +545,7 @@ export function createSound({ base, shots, later = {}, beds, music, volume = 1, 
       const b = bedState[name];
       if (Math.abs(level - b.level) < 0.002) return;
       b.level = level;
-      if (ctx && !frozen) ramp(b.gain!.gain, level, 0.5);
+      mixBed(name, b, 0.5);
     },
     // a bus's low-pass cutoff in Hz, and how much of it goes to the reverb
     filter(bus, hz) {
@@ -539,53 +563,54 @@ export function createSound({ base, shots, later = {}, beds, music, volume = 1, 
       if (on === frozen) return;
       frozen = on;
       if (!ctx) return;
-      for (const b of Object.values(bedState)) {
-        if (!b.buf) continue;
+      for (const [name, b] of Object.entries(bedState)) {
         if (on) {
+          if (!b.gain) continue;
           for (const s of b.srcs) {
             s.playbackRate.setTargetAtTime(0.2, ctx.currentTime, 0.25);
             s.stop(ctx.currentTime + 0.9);
           }
           b.srcs.clear(); // retired copies must not queue successors after a quick unfreeze
-          ramp(b.gain!.gain, 0, 0.22);
+          ramp(b.gain.gain, 0, 0.22);
         } else {
-          loop(b, true);
-          ramp(b.gain!.gain, b.level, 0.2);
+          if (b.buf) loop(b, true);
+          mixBed(name, b, 0.2);
         }
       }
     },
+    prepareMusic,
     setMusic(on) {
       clearTimeout(pauseTimer);
       musicOn = on;
       if (on) {
         start();
         if (!muted && !document.hidden) playMusic();
-      } else if (track) {
-        ramp(musicGain.gain, 0, 0.1);
-        pauseTimer = window.setTimeout(() => track?.pause(), 600);
+      } else if (musicGain) {
+        ramp(musicGain.gain, 0, 0.02);
+        pauseTimer = window.setTimeout(() => track?.pause(), 120);
       }
     },
     get muted() { return muted; },
     get level() { return level; },
     setLevel(l) {
-      level = Math.min(1, Math.max(0, l));
+      const next = Math.min(1, Math.max(0, l));
+      if (level === next) return;
+      level = next;
+      if (ctx && !muted) setOutput(gainFor());
       localStorage.setItem(`${storeKey}-level`, level.toFixed(3));
-      if (ctx && !muted) ramp(master.gain, gainFor(), 0.03);
     },
     setMuted(m) {
       muted = m;
-      localStorage.setItem(storeKey, m ? "off" : "on");
-      if (!ctx) return;
-      const ac = ctx;
-      if (m) {
-        // after a beat, so the click that muted it is still heard
-        master.gain.setTargetAtTime(0, ac.currentTime + 0.12, 0.04);
-        setTimeout(() => muted && suspend(), 400);
-      } else {
-        if (!document.hidden) resume();
-        master.gain.cancelScheduledValues(ac.currentTime);
-        ramp(master.gain, gainFor(), 0.05);
+      if (ctx) {
+        if (m) {
+          setOutput(0);
+          setTimeout(() => muted && suspend(), 20);
+        } else {
+          if (!document.hidden) resume();
+          setOutput(gainFor());
+        }
       }
+      localStorage.setItem(storeKey, m ? "off" : "on");
     },
   };
 }
